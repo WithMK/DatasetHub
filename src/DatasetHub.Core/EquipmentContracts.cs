@@ -32,3 +32,4 @@ public interface IPathProbeService
 public interface IPathReader { PathAccessResult Read(string fullPath); }
 
 public sealed class ConfigurationSavedEvent : Prism.Events.PubSubEvent<string> { }
+public sealed class ConfigurationSelectedEvent : Prism.Events.PubSubEvent<string> { }

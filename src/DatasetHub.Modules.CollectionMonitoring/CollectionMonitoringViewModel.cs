@@ -38,9 +38,10 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public DelegateCommand RetryPcCommand { get; }
     public DelegateCommand RetryMachineCommand { get; }
     public DelegateCommand StopCommand { get; }
-    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
+    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
     {
-        this.service = service; this.logger = logger; this.dialogs = dialogs; configPath = configuration.DefaultPath;
+        this.service = service; this.logger = logger; this.dialogs = dialogs; configPath = activeConfiguration.Path;
+        events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => { ConfigPath = path; _ = RefreshAsync(); }, ThreadOption.UIThread);
         SourcesView = CollectionViewSource.GetDefaultView(Sources);
         SourcesView.Filter = item => item is SourceCollectionState row && (filter == "전체" || row.State == filter) &&
             (row.MachineId.Contains(search, StringComparison.OrdinalIgnoreCase) || row.PcId.Contains(search, StringComparison.OrdinalIgnoreCase));

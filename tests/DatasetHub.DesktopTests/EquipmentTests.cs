@@ -49,8 +49,10 @@ internal static class EquipmentTests
             var dialog = new TestConfirmation(); var close = new CloseGuard(); var events = new EventAggregator();
             var probe = new PathProbeService(new PathReader());
             var picker = new TestFileSelection();
-            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
+            var active = new ActiveCollectorConfiguration(new ConfigurationService());
+            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
             Check(await vm.LoadAsync(), "equipment configuration load");
+            Check(active.Path == path, "selected configuration shared with other modules");
             var alternate = Path.Combine(root, "alternate.json");
             await File.WriteAllTextAsync(alternate, raw.Replace("M01", "M03"));
             Check(!await vm.BrowseAsync() && vm.ConfigPath == path && vm.LoadedPath == path, "cancel file selection keeps loaded settings");
@@ -140,7 +142,7 @@ internal static class EquipmentTests
             }
             else Console.WriteLine("SKIP real UNC share (DATASETHUB_TEST_SHARE not set)");
             var slow = new ControlledProbe();
-            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
+            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
             Check(asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; dispatcher remains available");
@@ -163,6 +165,12 @@ internal static class EquipmentTests
             navigated = null;
             regions.RequestNavigate(RegionNames.Main, "Collector", result => navigated = result.Result);
             Check(navigated == true && !editor.IsDirty, "real RegionManager discard permits navigation");
+            await editor.CheckConnectionsAsync();
+            var rememberedConnection = editor.Equipments[0].Pcs[0].ConnectionState;
+            regions.RequestNavigate(RegionNames.Main, "Equipment");
+            Check(ReferenceEquals(regions.Regions[RegionNames.Main].ActiveViews.Single() is System.Windows.FrameworkElement activeView ? activeView.DataContext : null, editor) &&
+                editor.Equipments[0].Pcs[0].ConnectionState == rememberedConnection, "equipment navigation retains last connection result");
+            regions.RequestNavigate(RegionNames.Main, "Collector");
             // Test VM with injected dialogs exercises IConfirmNavigationRequest without interactive modal dialogs.
             asyncVm.SelectedEquipment!.Enabled = !asyncVm.SelectedEquipment.Enabled;
             dialog.Decision = UnsavedDecision.Cancel;

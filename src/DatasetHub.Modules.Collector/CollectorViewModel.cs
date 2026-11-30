@@ -52,8 +52,8 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
         this.activeConfiguration = activeConfiguration;
         this.schedules = schedules;
         this.configuration = configuration; this.collector = collector; this.logger = logger; this.events = events;
-        configPath = configuration.DefaultPath;
-        activeConfiguration.Path = configPath;
+        configPath = activeConfiguration.Path;
+        events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => ConfigPath = path, ThreadOption.UIThread);
         events.GetEvent<ShutdownEvent>().Subscribe(RequestStop);
         start = new RelayCommand(() => _ = RunAsync(), () => running == null && configValid);
         stop = new RelayCommand(RequestStop, () => running != null);

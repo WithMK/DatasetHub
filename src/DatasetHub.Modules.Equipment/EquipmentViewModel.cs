@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Nodes;
+using System.Windows.Threading;
 using DatasetHub.Core;
 using Prism.Commands;
 using Prism.Events;
@@ -14,10 +15,12 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     private readonly IPathProbeService probes;
     private readonly IAppLogger logger;
     private readonly IEventAggregator events;
+    private readonly IActiveCollectorConfiguration activeConfiguration;
+    private readonly DispatcherTimer connectionTimer;
     private EquipmentDocument? document;
     private string configPath;
     private string status = "설정 파일 경로를 확인하고 불러오기를 누르세요.";
-    private bool isDirty, isBusy, confirming;
+    private bool isDirty, isBusy, confirming, checkingConnections;
     private EquipmentEditor? selectedEquipment;
     private PcEditor? selectedPc;
     public ObservableCollection<EquipmentEditor> Equipments { get; } = [];
@@ -38,11 +41,14 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     public DelegateCommand DeletePcCommand { get; }
     public DelegateCommand CheckConnectionsCommand { get; }
     public EquipmentViewModel(IEquipmentConfigurationService configurations, IConfigurationService defaults,
-        IConfigurationFileSelectionService fileSelection,
+        IConfigurationFileSelectionService fileSelection, IActiveCollectorConfiguration activeConfiguration,
         IConfirmationService confirmations, IPathProbeService probes, ICloseGuard closeGuard, IAppLogger logger, IEventAggregator events)
     {
-        this.configurations = configurations; this.fileSelection = fileSelection; this.confirmations = confirmations; this.probes = probes; this.logger = logger; this.events = events;
-        configPath = defaults.DefaultPath;
+        this.configurations = configurations; this.fileSelection = fileSelection; this.activeConfiguration = activeConfiguration; this.confirmations = confirmations; this.probes = probes; this.logger = logger; this.events = events;
+        configPath = activeConfiguration.Path;
+        connectionTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+        connectionTimer.Tick += async (_, _) => await CheckConnectionsAsync();
+        events.GetEvent<ShutdownEvent>().Subscribe(() => connectionTimer.Stop());
         LoadCommand = new(async () => await LoadAsync(), () => !IsBusy);
         BrowseCommand = new(async () => await BrowseAsync(), () => !IsBusy);
         SaveCommand = new(async () => await SaveAsync(), () => CanEdit);
@@ -50,7 +56,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         DeleteEquipmentCommand = new(DeleteEquipment, () => CanEdit && SelectedEquipment != null);
         AddPcCommand = new(AddPc, () => CanEdit && SelectedEquipment != null);
         DeletePcCommand = new(DeletePc, () => CanEdit && SelectedPc != null);
-        CheckConnectionsCommand = new(async () => await CheckConnectionsAsync(), () => CanEdit);
+        CheckConnectionsCommand = new(async () => await CheckConnectionsAsync(), () => CanEdit && !checkingConnections);
         closeGuard.Register(ConfirmLeaveAsync);
     }
     private void Refresh()
@@ -110,7 +116,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         var requested = ConfigPath;
         if (!await ConfirmLeaveAsync()) return false;
         IsBusy = true;
-        try { Apply(await configurations.LoadAsync(requested)); ConfigPath = LoadedPath; Status = $"불러오기 완료 · 설비 {Equipments.Count}대"; return true; }
+        try { Apply(await configurations.LoadAsync(requested)); ConfigPath = LoadedPath; activeConfiguration.Path = LoadedPath; events.GetEvent<ConfigurationSelectedEvent>().Publish(LoadedPath); connectionTimer.Start(); Status = $"불러오기 완료 · 설비 {Equipments.Count}대 · 연결 확인 2분 주기"; return true; }
         catch (Exception error) { Report("불러오기 실패", error); return false; }
         finally { IsBusy = false; }
     }
@@ -146,8 +152,8 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     }
     public async Task CheckConnectionsAsync()
     {
-        if (!CanEdit || document == null) return;
-        IsBusy = true;
+        if (!CanEdit || document == null || checkingConnections) return;
+        checkingConnections = true; CheckConnectionsCommand.RaiseCanExecuteChanged();
         try
         {
             var tasks = Equipments.SelectMany(x => x.Pcs).Select(async pc =>
@@ -166,7 +172,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
             await Task.WhenAll(tasks); Status = "연결 확인 완료 · PC별 결과를 확인하세요. 실제 파일 복사는 하지 않았습니다.";
         }
         catch (Exception error) { Report("연결 확인 실패", error); }
-        finally { IsBusy = false; }
+        finally { checkingConnections = false; CheckConnectionsCommand.RaiseCanExecuteChanged(); }
     }
     public async Task<bool> ConfirmLeaveAsync()
     {
