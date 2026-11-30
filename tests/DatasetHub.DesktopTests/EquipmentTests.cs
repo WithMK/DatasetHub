@@ -50,6 +50,14 @@ internal static class EquipmentTests
                 vm.Equipments[0].MachineId == "M03", "selected JSON is loaded, not only selected");
             vm.ConfigPath = path;
             Check(await vm.LoadAsync() && vm.Equipments[0].MachineId == "M01", "typed path reloads JSON");
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Unchecked, "connection is unknown before probe");
+            await vm.CheckConnectionsAsync();
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected, "all readable paths show connected");
+            vm.Equipments[0].Pcs[0].ImageSourceRoot = "missing";
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Unchecked, "path edit invalidates connection result");
+            await vm.CheckConnectionsAsync();
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && vm.Equipments[0].Pcs[0].Connection.Contains("이미지: 연결 실패"), "one failed share marks PC failed");
+            vm.Equipments[0].Pcs[0].ImageSourceRoot = "images";
             vm.AddEquipmentCommand.Execute();
             var added = vm.SelectedEquipment!; added.MachineId = "M02"; added.Enabled = false;
             vm.AddPcCommand.Execute(); vm.SelectedPc!.PcId = "INSPECT"; vm.SelectedPc.ImageSourceRoot = "images";
@@ -126,9 +134,9 @@ internal static class EquipmentTests
             var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
-            Check(asyncVm.IsBusy && !checking.IsCompleted, "path checking asynchronous; dispatcher remains available");
+            Check(asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; dispatcher remains available");
             slow.Complete(); await checking;
-            Check(!asyncVm.IsBusy && asyncVm.Equipments[0].Pcs[0].Connection.Contains("연결 실패"), "per-path failure does not abort other path checks");
+            Check(!asyncVm.IsBusy && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && asyncVm.Equipments[0].Pcs[0].Connection.Contains("연결 실패"), "per-path failure does not abort other path checks");
             // Real RegionManager + a dirty VM: cancel and discard through Prism's callback.
             var editor = app.Container.Resolve<EquipmentViewModel>(); editor.ConfigPath = path;
             Check(await editor.LoadAsync(), "registered Equipment VM loads configuration");

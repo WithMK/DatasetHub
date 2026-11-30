@@ -153,13 +153,15 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
             var tasks = Equipments.SelectMany(x => x.Pcs).Select(async pc =>
             {
                 pc.Connection = "확인 중…";
+                pc.ConnectionState = PcConnectionState.Checking;
                 var paths = new[] { ("로그", pc.SourceRoot), ("이미지", pc.ImageSourceRoot) }.Where(x => !string.IsNullOrWhiteSpace(x.Item2));
                 var results = await Task.WhenAll(paths.Select(async pair =>
                 {
-                    try { var result = await probes.CheckAsync(pair.Item2, document.Path); return $"{pair.Item1}: {result.Message} [{result.Path}]"; }
-                    catch (Exception error) { return $"{pair.Item1}: 연결 실패 · {error.Message}"; }
+                    try { var result = await probes.CheckAsync(pair.Item2, document.Path); return (result.Success, Message: $"{pair.Item1}: {result.Message} [{result.Path}]"); }
+                    catch (Exception error) { return (Success: false, Message: $"{pair.Item1}: 연결 실패 · {error.Message}"); }
                 }));
-                pc.Connection = results.Length == 0 ? "미설정 · 로그 또는 이미지 경로가 필요합니다." : string.Join("\n", results);
+                pc.Connection = results.Length == 0 ? "미설정 · 로그 또는 이미지 경로가 필요합니다." : string.Join("\n", results.Select(x => x.Message));
+                pc.ConnectionState = results.Length > 0 && results.All(x => x.Success) ? PcConnectionState.Connected : PcConnectionState.Failed;
             });
             await Task.WhenAll(tasks); Status = "연결 확인 완료 · PC별 결과를 확인하세요. 실제 파일 복사는 하지 않았습니다.";
         }

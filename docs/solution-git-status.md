@@ -1,6 +1,6 @@
 # Visual Studio에서 DatasetHub.sln이 수정됨으로 보일 때
 
-`DatasetHub.sln`은 팀이 함께 사용하는 **추적 파일**입니다. `.gitignore`는 새로 생긴 파일에는 적용되지만 이미 Git에 등록된 이 솔루션의 변경 표시를 없애지 못합니다. 이 저장소는 `.gitattributes`에서 솔루션의 Windows 줄바꿈을 고정합니다. 새 변경을 받은 뒤 IDE를 닫고 아래 명령으로 파일을 정상 상태로 돌려보세요. 이 명령은 **해당 파일에서 본인이 의도적으로 수정한 내용도 버립니다.** 먼저 `git diff -- DatasetHub.sln`으로 확인하세요.
+`*.sln`은 `.gitignore`에 등록되어 새 로컬 솔루션 파일은 커밋 대상에서 제외됩니다. 다만 `DatasetHub.sln`은 VS 및 CI 빌드에 필요한 **기존 추적 파일**이라 변경 표시를 없애지 못합니다. 이 저장소는 `.gitattributes`에서 솔루션의 Windows 줄바꿈을 고정합니다. 새 변경을 받은 뒤 IDE를 닫고 아래 명령으로 파일을 정상 상태로 돌려보세요. 이 명령은 **해당 파일에서 본인이 의도적으로 수정한 내용도 버립니다.** 먼저 `git diff -- DatasetHub.sln`으로 확인하세요.
 
 ```powershell
 git diff -- DatasetHub.sln

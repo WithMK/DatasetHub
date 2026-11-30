@@ -2,7 +2,8 @@
 **/bin/
 **/obj/
 .vs/
-# Editor-generated local solution files; DatasetHub.sln itself is tracked.
+# Ignore new local solution files. DatasetHub.sln is tracked and must remain for VS/CI builds.
+*.sln
 *.sln.docstates
 *.sln.ide.bak
 *.slnx.ide.bak

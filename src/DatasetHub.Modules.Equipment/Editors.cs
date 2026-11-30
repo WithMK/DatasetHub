@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text.Json.Nodes;
 using Prism.Mvvm;
 namespace DatasetHub.Modules.Equipment;
+public enum PcConnectionState { Unchecked, Checking, Connected, Failed }
 public sealed class PcEditor : BindableBase
 {
     private readonly JsonObject data;
@@ -9,11 +10,24 @@ public sealed class PcEditor : BindableBase
     private string connection = "미확인";
     public PcEditor(JsonObject data, Action changed) { this.data = data; this.changed = changed; }
     private string Read(string name) => data[name]?.GetValue<string>() ?? "";
-    private void Write(string name, string value) { if (Read(name) == value) return; data[name] = value; RaisePropertyChanged(char.ToUpperInvariant(name[0]) + name[1..]); Connection = "미확인"; changed(); }
+    private void Write(string name, string value) { if (Read(name) == value) return; data[name] = value; RaisePropertyChanged(char.ToUpperInvariant(name[0]) + name[1..]); Connection = "미확인"; ConnectionState = PcConnectionState.Unchecked; changed(); }
     public string PcId { get => Read("pcId"); set => Write("pcId", value); }
     public string SourceRoot { get => Read("sourceRoot"); set => Write("sourceRoot", value); }
     public string ImageSourceRoot { get => Read("imageSourceRoot"); set => Write("imageSourceRoot", value); }
     public string Connection { get => connection; set => SetProperty(ref connection, value); }
+    private PcConnectionState connectionState;
+    public PcConnectionState ConnectionState
+    {
+        get => connectionState;
+        set { if (SetProperty(ref connectionState, value)) RaisePropertyChanged(nameof(ConnectionStatusText)); }
+    }
+    public string ConnectionStatusText => ConnectionState switch
+    {
+        PcConnectionState.Checking => "● 확인 중",
+        PcConnectionState.Connected => "● 연결됨",
+        PcConnectionState.Failed => "● 연결 실패",
+        _ => "● 미확인"
+    };
     public JsonObject Export() => (JsonObject)data.DeepClone();
 }
 public sealed class EquipmentEditor : BindableBase
