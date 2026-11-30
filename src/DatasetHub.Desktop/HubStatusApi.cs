@@ -38,11 +38,12 @@ internal sealed class HubStatusApi(ICollectionMonitoringService monitoring, IAct
                         pcs = snapshot.Sources.Select(row => new
                         {
                             row.MachineId, row.PcId, row.Target,
-                            state = row.State switch { "정상" => "success", "수집 중" => "running", "지연" or "중단" => "warning", "실패" => "error", "비활성" => "inactive", "이력 없음" => "none", _ => "unknown" },
+                            state = row.State switch { "정상" => "success", "수집 중" => "running", "지연" or "중단" => "warning", "실패" or "연결 실패" => "error", "비활성" => "inactive", "이력 없음" => "none", _ => "unknown" },
                             access = row.Connection switch { "접근 가능" => "available", "접근 실패" => "unavailable", _ => "unknown" },
                             lastAttemptAt = row.LastAttemptUtc, lastSuccessAt = row.LastSuccessUtc,
                             lastError = row.LastError.Length > 0 ? row.LastError : row.Incident,
-                            recovery = row.Recovery, collectionState = row.State, connection = row.Connection,
+                            recovery = row.Recovery, collectionState = row.CollectionState, connection = row.Connection,
+                            connectionCheckedAt = row.ConnectionCheckedAt, connectionMessage = row.ConnectionMessage,
                             log = row.Log, image = row.Image
                         }),
                         events

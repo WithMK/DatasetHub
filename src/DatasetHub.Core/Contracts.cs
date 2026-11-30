@@ -8,7 +8,8 @@ public interface IConfigurationService { string DefaultPath { get; } T Read<T>(s
 public interface IActiveCollectorConfiguration
 {
     string Path { get; set; }
-    void Apply(string path, string json);
+    void Apply(string path, string json, string? revision = null);
+    EquipmentDocument ReadDocument();
     T Read<T>();
 }
 public interface IAppLogger { void Write(string message, Exception? error = null); }

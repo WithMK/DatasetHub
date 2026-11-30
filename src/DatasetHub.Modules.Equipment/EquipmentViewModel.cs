@@ -13,6 +13,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     private readonly IConfigurationFileSelectionService fileSelection;
     private readonly IConfirmationService confirmations;
     private readonly IPathProbeService probes;
+    private readonly IConnectionStatusStore connections;
     private readonly IAppLogger logger;
     private readonly IEventAggregator events;
     private readonly IActiveCollectorConfiguration activeConfiguration;
@@ -42,12 +43,12 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     public DelegateCommand CheckConnectionsCommand { get; }
     public EquipmentViewModel(IEquipmentConfigurationService configurations, IConfigurationService defaults,
         IConfigurationFileSelectionService fileSelection, IActiveCollectorConfiguration activeConfiguration,
-        IConfirmationService confirmations, IPathProbeService probes, ICloseGuard closeGuard, IAppLogger logger, IEventAggregator events)
+        IConfirmationService confirmations, IPathProbeService probes, IConnectionStatusStore connections, ICloseGuard closeGuard, IAppLogger logger, IEventAggregator events)
     {
-        this.configurations = configurations; this.fileSelection = fileSelection; this.activeConfiguration = activeConfiguration; this.confirmations = confirmations; this.probes = probes; this.logger = logger; this.events = events;
+        this.configurations = configurations; this.fileSelection = fileSelection; this.activeConfiguration = activeConfiguration; this.confirmations = confirmations; this.probes = probes; this.connections = connections; this.logger = logger; this.events = events;
         configPath = activeConfiguration.Path;
         connectionTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
-        connectionTimer.Tick += async (_, _) => await CheckConnectionsAsync();
+        connectionTimer.Tick += async (_, _) => await CheckConnectionsAsync(appliedOnly: true);
         events.GetEvent<ShutdownEvent>().Subscribe(() => connectionTimer.Stop());
         LoadCommand = new(async () => await LoadAsync(), () => !IsBusy);
         BrowseCommand = new(async () => await BrowseAsync(), () => !IsBusy);
@@ -107,6 +108,12 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         Equipments.Clear();
         foreach (var item in loaded.Json["equipments"]?.AsArray() ?? [])
             Equipments.Add(new EquipmentEditor((JsonObject)item!.DeepClone(), Changed));
+        foreach (var machine in Equipments)
+            foreach (var pc in machine.Pcs)
+            {
+                var result = connections.Get(loaded.Path, machine.MachineId, pc.PcId, pc.SourceRoot, pc.ImageSourceRoot);
+                if (result != null) PresentConnection(pc, result);
+            }
         SelectedEquipment = Equipments.FirstOrDefault(); IsDirty = false;
         RaisePropertyChanged(nameof(LoadedPath)); RaisePropertyChanged(nameof(CanEdit)); Refresh();
     }
@@ -119,7 +126,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         try
         {
             var loaded = await configurations.LoadAsync(requested);
-            activeConfiguration.Apply(loaded.Path, loaded.Json.ToJsonString());
+            activeConfiguration.Apply(loaded.Path, loaded.Json.ToJsonString(), loaded.Revision);
             Apply(loaded); ConfigPath = LoadedPath;
             events.GetEvent<ConfigurationSelectedEvent>().Publish(LoadedPath);
             connectionTimer.Start(); Status = $"설정 적용 완료 · 설비 {Equipments.Count}대 · 연결 확인 2분 주기"; return true;
@@ -157,26 +164,76 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         catch (Exception error) { Report("저장 실패", error); return false; }
         finally { IsBusy = false; }
     }
-    public async Task CheckConnectionsAsync()
+    public async Task<bool> InitializeAsync()
+    {
+        if (document != null) return true;
+        if (IsBusy) return false;
+        IsBusy = true;
+        try
+        {
+            var loaded = activeConfiguration.ReadDocument(); // Startup JSON is already in memory; do not read it twice.
+            Apply(loaded); ConfigPath = LoadedPath; connectionTimer.Start();
+        }
+        catch (Exception error) { Report("시작 설정 불러오기 실패", error); return false; }
+        finally { IsBusy = false; }
+        await CheckConnectionsAsync(appliedOnly: true);
+        return true;
+    }
+    private sealed record ConnectionSource(string MachineId, string PcId, string SourceRoot, string ImageSourceRoot, EquipmentEditor? Machine, PcEditor? Pc);
+    private static void PresentConnection(PcEditor pc, PcConnectionSnapshot result)
+    {
+        pc.Connection = result.Message + "\n확인 시각: " + result.CheckedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        pc.ConnectionState = result.State switch
+        {
+            ConnectionCheckState.Connected => PcConnectionState.Connected,
+            ConnectionCheckState.Failed => PcConnectionState.Failed,
+            _ => PcConnectionState.Checking
+        };
+    }
+    public async Task CheckConnectionsAsync(bool appliedOnly = false)
     {
         if (!CanEdit || document == null || checkingConnections) return;
         checkingConnections = true; CheckConnectionsCommand.RaiseCanExecuteChanged();
+        var configurationPath = document.Path;
         try
         {
-            var tasks = Equipments.SelectMany(x => x.Pcs).Select(async pc =>
+            ConnectionSource[] sources;
+            if (appliedOnly)
             {
-                pc.Connection = "확인 중…";
-                pc.ConnectionState = PcConnectionState.Checking;
-                var paths = new[] { ("로그", pc.SourceRoot), ("이미지", pc.ImageSourceRoot) }.Where(x => !string.IsNullOrWhiteSpace(x.Item2));
+                var applied = activeConfiguration.ReadDocument(); configurationPath = applied.Path;
+                sources = (applied.Json["equipments"]?.AsArray() ?? []).SelectMany(node =>
+                {
+                    var id = node!["machineId"]!.GetValue<string>();
+                    var machine = Equipments.FirstOrDefault(x => x.MachineId.Equals(id, StringComparison.OrdinalIgnoreCase));
+                    return (node!["pcs"]?.AsArray() ?? []).Select(item =>
+                    {
+                        var pcId = item!["pcId"]!.GetValue<string>();
+                        return new ConnectionSource(id, pcId, item!["sourceRoot"]?.GetValue<string>() ?? "", item!["imageSourceRoot"]?.GetValue<string>() ?? "", machine,
+                            machine?.Pcs.FirstOrDefault(x => x.PcId.Equals(pcId, StringComparison.OrdinalIgnoreCase)));
+                    });
+                }).ToArray();
+            }
+            else sources = Equipments.SelectMany(machine => machine.Pcs.Select(pc => new ConnectionSource(machine.MachineId, pc.PcId, pc.SourceRoot, pc.ImageSourceRoot, machine, pc))).ToArray();
+            bool Matches(ConnectionSource source) => source.Pc != null && source.Machine?.MachineId == source.MachineId && source.Pc.PcId == source.PcId && source.Pc.SourceRoot == source.SourceRoot && source.Pc.ImageSourceRoot == source.ImageSourceRoot;
+            void Update(ConnectionSource source, ConnectionCheckState state, string message)
+            {
+                connections.Update(configurationPath, source.MachineId, source.PcId, source.SourceRoot, source.ImageSourceRoot, state, message);
+                if (Matches(source)) PresentConnection(source.Pc!, connections.Get(configurationPath, source.MachineId, source.PcId, source.SourceRoot, source.ImageSourceRoot)!);
+            }
+            await Task.WhenAll(sources.Select(async source =>
+            {
+                Update(source, ConnectionCheckState.Checking, "확인 중…");
+                var paths = new[] { ("로그", source.SourceRoot), ("이미지", source.ImageSourceRoot) }.Where(x => !string.IsNullOrWhiteSpace(x.Item2));
                 var results = await Task.WhenAll(paths.Select(async pair =>
                 {
-                    try { var result = await probes.CheckAsync(pair.Item2, document.Path); return (result.Success, Message: $"{pair.Item1}: {result.Message} [{result.Path}]"); }
+                    try { var result = await probes.CheckAsync(pair.Item2, configurationPath); return (result.Success, Message: $"{pair.Item1}: {result.Message} [{result.Path}]"); }
                     catch (Exception error) { return (Success: false, Message: $"{pair.Item1}: 연결 실패 · {error.Message}"); }
                 }));
-                pc.Connection = results.Length == 0 ? "미설정 · 로그 또는 이미지 경로가 필요합니다." : string.Join("\n", results.Select(x => x.Message));
-                pc.ConnectionState = results.Length > 0 && results.All(x => x.Success) ? PcConnectionState.Connected : PcConnectionState.Failed;
-            });
-            await Task.WhenAll(tasks); Status = "연결 확인 완료 · PC별 결과를 확인하세요. 실제 파일 복사는 하지 않았습니다.";
+                Update(source, results.Length > 0 && results.All(x => x.Success) ? ConnectionCheckState.Connected : ConnectionCheckState.Failed,
+                    results.Length == 0 ? "미설정 · 로그 또는 이미지 경로가 필요합니다." : string.Join("\n", results.Select(x => x.Message)));
+            }));
+            Status = "연결 확인 완료 · 설비 관리/모니터링에 최신 결과를 공유합니다. 실제 파일 복사는 하지 않았습니다.";
+            events.GetEvent<ConnectionsCheckedEvent>().Publish();
         }
         catch (Exception error) { Report("연결 확인 실패", error); }
         finally { checkingConnections = false; CheckConnectionsCommand.RaiseCanExecuteChanged(); }

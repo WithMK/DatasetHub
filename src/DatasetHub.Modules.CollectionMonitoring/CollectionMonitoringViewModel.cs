@@ -31,7 +31,7 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public string ConfigPath { get => configPath; set { if (SetProperty(ref configPath, value)) { detailVersion++; Sources.Clear(); Runs.Clear(); Errors.Clear(); Selected = null; Summary = ""; } } }
     public string Search { get => search; set { SetProperty(ref search, value); SourcesView.Refresh(); } }
     public string StateFilter { get => filter; set { SetProperty(ref filter, value); SourcesView.Refresh(); } }
-    public IReadOnlyList<string> Filters { get; } = ["전체", "정상", "수집 중", "지연", "실패", "이력 없음", "비활성", "중단"];
+    public IReadOnlyList<string> Filters { get; } = ["전체", "정상", "수집 중", "지연", "실패", "연결 실패", "연결 확인 중", "이력 없음", "비활성", "중단"];
     public int DelayGraceMinutes { get => graceMinutes; set => SetProperty(ref graceMinutes, value); }
     public DateTime? FromDate { get => from; set => SetProperty(ref from, value); }
     public DateTime? ToDate { get => to; set => SetProperty(ref to, value); }
@@ -58,6 +58,7 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
         timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         timer.Tick += async (_, _) => await RefreshAsync();
         events.GetEvent<ShutdownEvent>().Subscribe(() => { timer.Stop(); retry?.Cancel(); });
+        events.GetEvent<ConnectionsCheckedEvent>().Subscribe(() => { if (timer.IsEnabled) _ = RefreshAsync(); }, ThreadOption.UIThread);
     }
     private bool CanRetry() => retry == null && Selected != null && Selected.State != "비활성";
     public async Task OpenFolderAsync(string path)

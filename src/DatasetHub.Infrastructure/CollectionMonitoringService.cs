@@ -4,7 +4,7 @@ using System.Text.Json;
 using DatasetHub.Core;
 using Microsoft.Data.Sqlite;
 namespace DatasetHub.Infrastructure;
-public sealed class CollectionMonitoringService(IActiveCollectorConfiguration activeConfiguration, ICollectionScheduleState schedules) : ICollectionMonitoringService
+public sealed class CollectionMonitoringService(IActiveCollectorConfiguration activeConfiguration, ICollectionScheduleState schedules, IConnectionStatusStore connections) : ICollectionMonitoringService
 {
     private CollectorOptions Options(string path)
     {
@@ -76,11 +76,28 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
             if (machine.Enabled && attempt != null && state == "정상" && schedule != null && DateTime.UtcNow > schedule.DueUtc + delayGrace &&
                 (success == null || success < schedule.DueUtc)) state = "지연";
             var target = string.IsNullOrWhiteSpace(pc.SourceRoot) ? "Image" : string.IsNullOrWhiteSpace(pc.ImageSourceRoot) ? "Log" : "Log+Image";
-            sources.Add(Enrich(db, new SourceCollectionState(machine.MachineId, pc.PcId, target, state, attempt, success, metrics.Log, metrics.Image, error)
+            var row = Enrich(db, new SourceCollectionState(machine.MachineId, pc.PcId, target, state, attempt, success, metrics.Log, metrics.Image, error)
             {
                 LogFolder = pc.SourceRoot,
                 ImageFolder = pc.ImageSourceRoot
-            }, schedule));
+            }, schedule);
+            row = row with { CollectionState = row.State };
+            var connection = connections.Get(configurationPath, machine.MachineId, pc.PcId, pc.SourceRoot, pc.ImageSourceRoot);
+            if (connection != null)
+            {
+                row = row with
+                {
+                    Connection = connection.State switch { ConnectionCheckState.Connected => "접근 가능", ConnectionCheckState.Failed => "접근 실패", _ => "확인 중" },
+                    ConnectionMessage = connection.Message,
+                    ConnectionCheckedAt = connection.CheckedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    LastConnectionSuccess = connection.LastSuccessUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionSuccess,
+                    LastConnectionFailure = connection.LastFailureUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionFailure
+                };
+                if (machine.Enabled && connection.State != ConnectionCheckState.Connected)
+                    row = row with { State = connection.State == ConnectionCheckState.Failed ? "연결 실패" : "연결 확인 중", Health = connection.State == ConnectionCheckState.Failed ? "Error" : "Warning",
+                        LastError = connection.State == ConnectionCheckState.Failed ? connection.Message : row.LastError };
+            }
+            sources.Add(row);
         }
         return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources);
     });

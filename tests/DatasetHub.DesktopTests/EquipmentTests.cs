@@ -50,7 +50,26 @@ internal static class EquipmentTests
             var probe = new PathProbeService(new PathReader());
             var picker = new TestFileSelection();
             var active = new ActiveCollectorConfiguration(new ConfigurationService());
-            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
+            active.Path = path;
+            var connections = new ConnectionStatusStore();
+            var startupStore = new NoReloadStore(store); var startupProbe = new MutableProbe();
+            var startup = new EquipmentViewModel(startupStore, new ConfigurationService(), picker, active, dialog, startupProbe, connections, new CloseGuard(), new FileLogger(), events);
+            Check(await startup.InitializeAsync() && startupStore.LoadCalls == 0 && startup.LoadedPath == path && startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected,
+                "startup populates equipment and probes all PCs using the already loaded snapshot");
+            Check(active.ReadDocument().Revision == doc.Revision, "startup snapshot preserves exact BOM file revision for safe editing");
+            var monitoring = new CollectionMonitoringService(active, new CollectionScheduleState(), connections);
+            Check((await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0].Connection == "접근 가능", "monitoring shares equipment startup connection result");
+            startupProbe.Connected = false; await startup.CheckConnectionsAsync(appliedOnly: true);
+            var disconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && disconnected.State == "연결 실패" && disconnected.Connection == "접근 실패" && disconnected.CollectionState == "이력 없음" && disconnected.LastAttemptUtc == null,
+                "connection failure overrides stale normal display without fabricating a collection attempt");
+            startupProbe.Connected = true; await startup.CheckConnectionsAsync(appliedOnly: true);
+            var reconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(reconnected.Connection == "접근 가능" && reconnected.State == "이력 없음" && reconnected.LastConnectionFailure.Length > 0 && reconnected.LastConnectionSuccess.Length > 0,
+                "connection recovery restores collection status and retains both connection timestamps");
+            connections.Update(path, "M01", "CTRL", "draft-only", "images", ConnectionCheckState.Failed, "unapplied draft");
+            Check((await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0].Connection == "접근 가능", "draft path probes do not overwrite the applied source connection");
+            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, probe, connections, close, new FileLogger(), events) { ConfigPath = path };
             Check(await vm.LoadAsync(), "equipment configuration load");
             Check(active.Path == path, "selected configuration shared with other modules");
             var alternate = Path.Combine(root, "alternate.json");
@@ -143,7 +162,7 @@ internal static class EquipmentTests
             }
             else Console.WriteLine("SKIP real UNC share (DATASETHUB_TEST_SHARE not set)");
             var slow = new ControlledProbe();
-            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
+            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, slow, connections, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
             Check(!asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; editor remains available");
@@ -194,6 +213,18 @@ internal static class EquipmentTests
         public UnsavedDecision Decision { get; set; } = UnsavedDecision.Discard;
         public bool Confirm(string message) { LastMessage = message; return Accept; }
         public UnsavedDecision UnsavedChanges() => Decision;
+    }
+    private sealed class NoReloadStore(IEquipmentConfigurationService inner) : IEquipmentConfigurationService
+    {
+        public int LoadCalls { get; private set; }
+        public Task<EquipmentDocument> LoadAsync(string path) { LoadCalls++; throw new Exception("Startup must not reread JSON"); }
+        public Task<EquipmentDocument> SaveAsync(EquipmentDocument document) => inner.SaveAsync(document);
+        public void Validate(EquipmentDocument document) => inner.Validate(document);
+    }
+    private sealed class MutableProbe : IPathProbeService
+    {
+        public bool Connected { get; set; } = true;
+        public Task<PathAccessResult> CheckAsync(string path, string configurationPath) => Task.FromResult(new PathAccessResult(path, Connected, Connected ? "접근 성공" : "접근 실패"));
     }
     private sealed class TestFileSelection : IConfigurationFileSelectionService
     {

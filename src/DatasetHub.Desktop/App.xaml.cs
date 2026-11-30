@@ -26,6 +26,7 @@ public partial class App : PrismApplication
         registry.RegisterSingleton<ICloseGuard, CloseGuard>();
         registry.RegisterSingleton<IPathReader, PathReader>();
         registry.RegisterSingleton<IPathProbeService, PathProbeService>();
+        registry.RegisterSingleton<IConnectionStatusStore, ConnectionStatusStore>();
         registry.RegisterSingleton<IDataFolderService, DataFolderService>();
         registry.RegisterSingleton<IMenuRegistry, MenuRegistry>();
         registry.RegisterSingleton<IConfigurationService, ConfigurationService>();
@@ -80,6 +81,10 @@ public partial class App : PrismApplication
             catch (Exception error) { Container.Resolve<IAppLogger>().Write("종료 확인 실패", error); }
             finally { checkingClose = false; }
         };
-        MainWindow.Dispatcher.BeginInvoke(() => Container.Resolve<IAppNavigation>().Navigate(Container.Resolve<IMenuRegistry>().Items[0].Target));
+        MainWindow.Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            Container.Resolve<IAppNavigation>().Navigate(Container.Resolve<IMenuRegistry>().Items[0].Target);
+            await Container.Resolve<EquipmentViewModel>().InitializeAsync();
+        }));
     }
 }

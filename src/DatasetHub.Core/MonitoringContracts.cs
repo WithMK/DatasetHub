@@ -8,6 +8,9 @@ public sealed record SourceCollectionState(string MachineId, string PcId, string
 {
     public string Health { get; init; } = "Idle";
     public string Connection { get; init; } = "미확인";
+    public string CollectionState { get; init; } = "";
+    public string ConnectionCheckedAt { get; init; } = "";
+    public string ConnectionMessage { get; init; } = "";
     public string LastConnectionSuccess { get; init; } = "";
     public string LastConnectionFailure { get; init; } = "";
     public string LastFailure { get; init; } = "";

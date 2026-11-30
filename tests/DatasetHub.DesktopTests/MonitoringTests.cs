@@ -22,7 +22,7 @@ internal static class MonitoringTests
             var path = Path.Combine(root, "config.json");
             async Task Save() => await File.WriteAllTextAsync(path, JsonSerializer.Serialize(options));
             await Save(); var schedules = new CollectionScheduleState(); var active = new ActiveCollectorConfiguration(new ConfigurationService());
-            active.Path = path; var service = new CollectionMonitoringService(active, schedules);
+            active.Path = path; var service = new CollectionMonitoringService(active, schedules, new ConnectionStatusStore());
             var before = await service.ReadAsync(path, TimeSpan.Zero);
             Check(before.Sources[0].LogFolder == source && before.Sources[0].ImageFolder == images && before.Sources[1].ImageFolder == "", "folder buttons use configured log and image sources; unset targets have no folder");
             try { await new DataFolderService(new PathProbeService(new PathReader())).OpenAsync(Path.Combine(root, "not-collected-yet")); throw new Exception("missing folder was opened"); }
