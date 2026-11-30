@@ -12,6 +12,8 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     private readonly ICollectionMonitoringService service;
     private readonly IAppLogger logger;
     private readonly IConfirmationService dialogs;
+    private readonly IDataFolderService folders;
+    private readonly IAppDialog errorDialog;
     private readonly DispatcherTimer timer;
     private string configPath, search = "", filter = "전체", status = "설정 파일을 지정하고 새로고침하세요.", summary = "";
     private bool refreshing;
@@ -39,19 +41,15 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public DelegateCommand RetryMachineCommand { get; }
     public DelegateCommand StopCommand { get; }
     public DelegateCommand<string> OpenFolderCommand { get; }
-    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IDataFolderService folders, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
+    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IDataFolderService folders, IAppDialog errorDialog, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
     {
-        this.service = service; this.logger = logger; this.dialogs = dialogs; configPath = activeConfiguration.Path;
+        this.service = service; this.logger = logger; this.dialogs = dialogs; this.folders = folders; this.errorDialog = errorDialog; configPath = activeConfiguration.Path;
         events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => { ConfigPath = path; _ = RefreshAsync(); }, ThreadOption.UIThread);
         SourcesView = CollectionViewSource.GetDefaultView(Sources);
         SourcesView.Filter = item => item is SourceCollectionState row && (filter == "전체" || row.State == filter) &&
             (row.MachineId.Contains(search, StringComparison.OrdinalIgnoreCase) || row.PcId.Contains(search, StringComparison.OrdinalIgnoreCase));
         RefreshCommand = new(async () => await RefreshAsync());
-        OpenFolderCommand = new(async path =>
-        {
-            try { await folders.OpenAsync(path); Status = "데이터 폴더 열기: " + path; }
-            catch (Exception error) { Status = "폴더 열기 실패: " + error.Message; logger.Write(Status, error); }
-        }, path => !string.IsNullOrWhiteSpace(path));
+        OpenFolderCommand = new(async path => await OpenFolderAsync(path), path => !string.IsNullOrWhiteSpace(path));
         RetryPcCommand = new(async () => await RetryAsync(false), CanRetry);
         RetryMachineCommand = new(async () => await RetryAsync(true), CanRetry);
         StopCommand = new(() => retry?.Cancel(), () => retry != null);
@@ -60,6 +58,16 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
         events.GetEvent<ShutdownEvent>().Subscribe(() => { timer.Stop(); retry?.Cancel(); });
     }
     private bool CanRetry() => retry == null && Selected != null && Selected.State != "비활성";
+    public async Task OpenFolderAsync(string path)
+    {
+        try { await folders.OpenAsync(path); Status = "데이터 폴더 열기: " + path; }
+        catch (Exception error)
+        {
+            Status = "폴더 열기 실패: " + error.Message;
+            logger.Write(Status, error);
+            errorDialog.ShowError(Status);
+        }
+    }
     public async Task RefreshAsync()
     {
         if (refreshing) return;
