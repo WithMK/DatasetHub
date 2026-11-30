@@ -1,4 +1,5 @@
 using DatasetHub.Core;
+using System.Net.Http;
 using Prism.Ioc;
 using Prism.Regions;
 using Prism.Events;
@@ -32,6 +33,21 @@ var uiThread = new Thread(() =>
                 ((IContainerRegistry)app.Container).RegisterInstance<IConfirmationService>(new EquipmentTests.TestConfirmation());
                 var menu = app.Container.Resolve<IMenuRegistry>();
                 if (menu.Items.Count != 4) throw new Exception("Static modules did not register menus.");
+                using (var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) })
+                {
+                    HttpResponseMessage? health = null;
+                    for (var attempt = 0; attempt < 20; attempt++)
+                    {
+                        try { health = await http.GetAsync("http://127.0.0.1:5180/api/hub/health"); break; }
+                        catch (HttpRequestException) { await Task.Delay(100); }
+                    }
+                    if (health?.IsSuccessStatusCode != true || !(await health.Content.ReadAsStringAsync()).Contains("DatasetHub"))
+                        throw new Exception("Loopback Hub health API unavailable.");
+                    using var status = await http.GetAsync("http://127.0.0.1:5180/api/hub/status");
+                    if (!status.IsSuccessStatusCode || !(await status.Content.ReadAsStringAsync()).Contains("\"pcs\""))
+                        throw new Exception("Collector monitoring API unavailable.");
+                    Console.WriteLine("PASS local Hub API health and collector status");
+                }
                 try { menu.Register(menu.Items[0]); throw new Exception("Duplicate menu accepted."); }
                 catch (ArgumentException) { }
                 var regions = app.Container.Resolve<IRegionManager>();
