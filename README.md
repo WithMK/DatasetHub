@@ -94,7 +94,7 @@ ZIP 실행본에서는 두 번째 명령을 `.\DatasetHub.Desktop.exe`로 바꾸
 
 ## Studio에서 수집 상태 조회
 
-Desktop 실행 중 `127.0.0.1:5180/api/hub/status`에 읽기 전용 상태 API를 제공합니다. 활성 Collector 설정 파일의 설비/PC 목록과 기존 SQLite 수집 이력·공유 경로 접근 결과를 사용합니다. API는 서버 PC 안에서만 접속할 수 있으며, Studio의 `Start-Studio-Connected.bat`가 같은 서버에서 이를 프록시합니다. 웹 새로고침은 SMB 폴더를 재탐색하지 않습니다. 수집이 멈춘 상태에서 과거 접근 성공을 현재 통신 성공으로 해석하지 마세요. 자세한 사용법은 [Studio 연동](docs/STUDIO-HUB-STATUS.md)을 참고하세요.
+Desktop 실행 중 `127.0.0.1:5180/api/hub/status`에 읽기 전용 상태 API를 제공합니다. 활성 Collector 설정 파일의 설비/PC 목록과 기존 SQLite 수집 이력·공유 경로 접근 결과를 사용합니다. API는 서버 PC 안에서만 접속할 수 있으며, Studio의 `Start-Studio-Connected.bat`가 같은 서버에서 이를 프록시합니다. 웹 새로고침은 SMB 폴더를 재탐색하지 않습니다. 연결 확인 시각과 수집 시각은 별도로 확인하세요. 연결 상태는 시작 직후/2분 주기 확인 결과이며 수집 성공을 의미하지 않습니다. 자세한 사용법은 [Studio 연동](docs/STUDIO-HUB-STATUS.md)을 참고하세요.
 
 ## 수집 모니터링
 
