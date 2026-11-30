@@ -78,8 +78,8 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
             var target = string.IsNullOrWhiteSpace(pc.SourceRoot) ? "Image" : string.IsNullOrWhiteSpace(pc.ImageSourceRoot) ? "Log" : "Log+Image";
             sources.Add(Enrich(db, new SourceCollectionState(machine.MachineId, pc.PcId, target, state, attempt, success, metrics.Log, metrics.Image, error)
             {
-                LogFolder = string.IsNullOrWhiteSpace(pc.SourceRoot) ? "" : Path.Combine(options.ArchiveRoot, machine.MachineId),
-                ImageFolder = string.IsNullOrWhiteSpace(pc.ImageSourceRoot) ? "" : Path.Combine(options.ArchiveRoot, machine.MachineId, "Image", pc.PcId)
+                LogFolder = pc.SourceRoot,
+                ImageFolder = pc.ImageSourceRoot
             }, schedule));
         }
         return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources);

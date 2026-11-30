@@ -8,7 +8,7 @@ public sealed class DataFolderService : IDataFolderService
     public Task OpenAsync(string path) => Task.Run(() =>
     {
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-            throw new DirectoryNotFoundException("수집 데이터 폴더가 아직 없거나 접근할 수 없습니다: " + path);
+            throw new DirectoryNotFoundException("데이터 폴더가 없거나 접근할 수 없습니다: " + path);
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
     });
 }

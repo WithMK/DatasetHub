@@ -24,7 +24,7 @@ internal static class MonitoringTests
             await Save(); var schedules = new CollectionScheduleState(); var active = new ActiveCollectorConfiguration(new ConfigurationService());
             active.Path = path; var service = new CollectionMonitoringService(active, schedules);
             var before = await service.ReadAsync(path, TimeSpan.Zero);
-            Check(before.Sources[0].LogFolder == Path.Combine(options.ArchiveRoot, "M1") && before.Sources[0].ImageFolder == Path.Combine(options.ArchiveRoot, "M1", "Image", "DUAL") && before.Sources[1].ImageFolder == "", "data folders match collector layout and unset targets have no folder");
+            Check(before.Sources[0].LogFolder == source && before.Sources[0].ImageFolder == images && before.Sources[1].ImageFolder == "", "folder buttons use configured log and image sources; unset targets have no folder");
             try { await new DataFolderService().OpenAsync(Path.Combine(root, "not-collected-yet")); throw new Exception("missing folder was opened"); }
             catch (DirectoryNotFoundException) { Check(true, "opening an absent archive folder fails safely without creating it"); }
             var popup = new RecordingDialog();
