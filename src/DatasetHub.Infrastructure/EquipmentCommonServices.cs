@@ -3,6 +3,15 @@ using System.IO;
 using System.Windows;
 using DatasetHub.Core;
 namespace DatasetHub.Infrastructure;
+public sealed class DataFolderService : IDataFolderService
+{
+    public Task OpenAsync(string path) => Task.Run(() =>
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            throw new DirectoryNotFoundException("수집 데이터 폴더가 아직 없거나 접근할 수 없습니다: " + path);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
+    });
+}
 public sealed class ConfirmationService : IConfirmationService
 {
     public bool Confirm(string message) => MessageBox.Show(Application.Current.MainWindow, message, "DatasetHub", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;

@@ -38,7 +38,8 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public DelegateCommand RetryPcCommand { get; }
     public DelegateCommand RetryMachineCommand { get; }
     public DelegateCommand StopCommand { get; }
-    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
+    public DelegateCommand<string> OpenFolderCommand { get; }
+    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IDataFolderService folders, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
     {
         this.service = service; this.logger = logger; this.dialogs = dialogs; configPath = activeConfiguration.Path;
         events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => { ConfigPath = path; _ = RefreshAsync(); }, ThreadOption.UIThread);
@@ -46,6 +47,11 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
         SourcesView.Filter = item => item is SourceCollectionState row && (filter == "전체" || row.State == filter) &&
             (row.MachineId.Contains(search, StringComparison.OrdinalIgnoreCase) || row.PcId.Contains(search, StringComparison.OrdinalIgnoreCase));
         RefreshCommand = new(async () => await RefreshAsync());
+        OpenFolderCommand = new(async path =>
+        {
+            try { await folders.OpenAsync(path); Status = "데이터 폴더 열기: " + path; }
+            catch (Exception error) { Status = "폴더 열기 실패: " + error.Message; logger.Write(Status, error); }
+        }, path => !string.IsNullOrWhiteSpace(path));
         RetryPcCommand = new(async () => await RetryAsync(false), CanRetry);
         RetryMachineCommand = new(async () => await RetryAsync(true), CanRetry);
         StopCommand = new(() => retry?.Cancel(), () => retry != null);

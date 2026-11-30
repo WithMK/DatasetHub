@@ -33,7 +33,7 @@ var uiThread = new Thread(() =>
             {
                 ((IContainerRegistry)app.Container).RegisterInstance<IConfirmationService>(new EquipmentTests.TestConfirmation());
                 var menu = app.Container.Resolve<IMenuRegistry>();
-                if (menu.Items.Count != 4) throw new Exception("Static modules did not register menus.");
+                if (menu.Items.Count != 3) throw new Exception("Static modules did not register menus.");
                 // The test EXE runs under bin/ rather than the Desktop run/ folder.
                 app.Container.Resolve<IActiveCollectorConfiguration>().Path = Path.GetFullPath("config/collector.local-example.json");
                 using (var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) })
@@ -63,13 +63,12 @@ var uiThread = new Thread(() =>
                 }
                 var first = (System.Windows.FrameworkElement)Navigate("Collector");
                 if (first.DataContext is not CollectorViewModel) throw new Exception("Collector auto wiring failed.");
-                var example = (System.Windows.FrameworkElement)Navigate("FrameworkExample");
-                var vm = (DatasetHub.Modules.Example.ExampleViewModel)example.DataContext;
-                vm.PublishCommand.Execute();
+                if (menu.Items.Any(item => item.Target == "FrameworkExample")) throw new Exception("Example menu should be hidden.");
+                app.Container.Resolve<IEventAggregator>().GetEvent<StatusEvent>().Publish("모니터링 공통 상태 이벤트 확인");
                 // UIThread events are posted to the dispatcher; drain before asserting.
                 app.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
                 var shell = (DatasetHub.Shell.ShellViewModel)app.MainWindow.DataContext;
-                if (!shell.Status.Contains("예제 모듈")) throw new Exception("EventAggregator did not update Shell.");
+                if (!shell.Status.Contains("모니터링 공통 상태")) throw new Exception("EventAggregator did not update Shell.");
                 var returned = (System.Windows.FrameworkElement)Navigate("Collector");
                 if (!ReferenceEquals(first.DataContext, returned.DataContext)) throw new Exception("Collector state lost on navigation.");
                 var equipment = (System.Windows.FrameworkElement)Navigate("Equipment");

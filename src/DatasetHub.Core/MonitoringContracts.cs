@@ -17,10 +17,13 @@ public sealed record SourceCollectionState(string MachineId, string PcId, string
     public string Recovery { get; init; } = "";
     public string Incident { get; init; } = "";
     public string Freshness { get; init; } = "";
+    public string LogFolder { get; init; } = "";
+    public string ImageFolder { get; init; } = "";
     public int CollectedFiles => Log.Copied + Image.Copied;
     public string LastAttempt => LastAttemptUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "없음";
     public string LastSuccess => LastSuccessUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "없음";
 }
+public interface IDataFolderService { Task OpenAsync(string path); }
 public sealed record CollectionRunEntry(string RunId, string MachineId, string PcId, DateTime StartedUtc, DateTime? CompletedUtc, string Outcome, CollectionMetrics Log, CollectionMetrics Image, string Error = "");
 public sealed record CollectionErrorEntry(DateTime OccurredUtc, string MachineId, string PcId, string Path, string Error, string Operation, string RunId);
 public sealed record MonitoringSnapshot(int EquipmentCount, int PcCount, DateTime? LastFullRunUtc, IReadOnlyList<SourceCollectionState> Sources);

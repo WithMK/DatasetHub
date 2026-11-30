@@ -2,7 +2,6 @@ using System.Windows;
 using DatasetHub.Core;
 using DatasetHub.Infrastructure;
 using DatasetHub.Modules.Collector;
-using DatasetHub.Modules.Example;
 using DatasetHub.Modules.Equipment;
 using DatasetHub.Modules.CollectionMonitoring;
 using Prism.DryIoc;
@@ -27,6 +26,7 @@ public partial class App : PrismApplication
         registry.RegisterSingleton<ICloseGuard, CloseGuard>();
         registry.RegisterSingleton<IPathReader, PathReader>();
         registry.RegisterSingleton<IPathProbeService, PathProbeService>();
+        registry.RegisterSingleton<IDataFolderService, DataFolderService>();
         registry.RegisterSingleton<IMenuRegistry, MenuRegistry>();
         registry.RegisterSingleton<IConfigurationService, ConfigurationService>();
         registry.RegisterSingleton<IAppLogger, FileLogger>();
@@ -36,7 +36,6 @@ public partial class App : PrismApplication
     protected override void ConfigureModuleCatalog(IModuleCatalog catalog)
     {
         catalog.AddModule<CollectorModule>();
-        catalog.AddModule<ExampleModule>();
         catalog.AddModule<EquipmentModule>();
         catalog.AddModule<CollectionMonitoringModule>();
     }
