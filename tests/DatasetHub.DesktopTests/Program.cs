@@ -25,8 +25,12 @@ var uiThread = new Thread(() =>
         var dialog = new ConfigPathWindow("previous.json");
         dialog.Loaded += (_, _) => dialog.Dispatcher.BeginInvoke(dialog.CancelSelection);
         if (dialog.ShowDialog() != false) throw new Exception("WPF modal cancel did not return false.");
-        var app = new TestApp();
-        app.InitializeComponent();
+        // App.xaml targets the concrete App type. A derived host loads the same theme directly.
+        var app = new TestApp { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
+        app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+        {
+            Source = new Uri("/DatasetHub.Shell;component/Theme.xaml", UriKind.Relative)
+        });
         app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
         {
             try
