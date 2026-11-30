@@ -80,7 +80,7 @@ internal static class EquipmentTests
                 vm.Equipments[0].MachineId == "M03", "selected JSON is loaded, not only selected");
             vm.ConfigPath = path;
             Check(await vm.LoadAsync() && vm.Equipments[0].MachineId == "M01", "typed path reloads JSON");
-            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Unchecked, "connection is unknown before probe");
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected, "reloading equipment retains the shared startup connection result");
             await vm.CheckConnectionsAsync();
             Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected, "all readable paths show connected");
             vm.Equipments[0].Pcs[0].ImageSourceRoot = "missing";
