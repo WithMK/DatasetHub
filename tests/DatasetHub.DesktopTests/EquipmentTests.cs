@@ -145,7 +145,7 @@ internal static class EquipmentTests
             var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
-            Check(asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; dispatcher remains available");
+            Check(!asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; editor remains available");
             slow.Complete(); await checking;
             Check(!asyncVm.IsBusy && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && asyncVm.Equipments[0].Pcs[0].Connection.Contains("연결 실패"), "per-path failure does not abort other path checks");
             // Real RegionManager + a dirty VM: cancel and discard through Prism's callback.
