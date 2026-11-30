@@ -33,6 +33,8 @@ var uiThread = new Thread(() =>
                 ((IContainerRegistry)app.Container).RegisterInstance<IConfirmationService>(new EquipmentTests.TestConfirmation());
                 var menu = app.Container.Resolve<IMenuRegistry>();
                 if (menu.Items.Count != 4) throw new Exception("Static modules did not register menus.");
+                // The test EXE runs under bin/ rather than the Desktop run/ folder.
+                app.Container.Resolve<IActiveCollectorConfiguration>().Path = Path.GetFullPath("config/collector.local-example.json");
                 using (var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) })
                 {
                     HttpResponseMessage? health = null;
