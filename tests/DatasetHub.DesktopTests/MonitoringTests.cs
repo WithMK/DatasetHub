@@ -25,14 +25,26 @@ internal static class MonitoringTests
             active.Path = path; var service = new CollectionMonitoringService(active, schedules);
             var before = await service.ReadAsync(path, TimeSpan.Zero);
             Check(before.Sources[0].LogFolder == source && before.Sources[0].ImageFolder == images && before.Sources[1].ImageFolder == "", "folder buttons use configured log and image sources; unset targets have no folder");
-            try { await new DataFolderService().OpenAsync(Path.Combine(root, "not-collected-yet")); throw new Exception("missing folder was opened"); }
+            try { await new DataFolderService(new PathProbeService(new PathReader())).OpenAsync(Path.Combine(root, "not-collected-yet")); throw new Exception("missing folder was opened"); }
             catch (DirectoryNotFoundException) { Check(true, "opening an absent archive folder fails safely without creating it"); }
             var popup = new RecordingDialog();
             var viewModel = new DatasetHub.Modules.CollectionMonitoring.CollectionMonitoringViewModel(service, new ConfigurationService(), active,
-                new DataFolderService(), popup, new FileLogger(), new EquipmentTests.TestConfirmation(), new Prism.Events.EventAggregator());
+                new DataFolderService(new PathProbeService(new PathReader())), popup, new FileLogger(), new EquipmentTests.TestConfirmation(), new Prism.Events.EventAggregator());
             await viewModel.OpenFolderAsync(Path.Combine(root, "not-collected-yet"));
             Check(popup.Message.Contains("not-collected-yet") && popup.Message.Contains("폴더") && viewModel.Status.StartsWith("폴더 열기 실패"), "missing archive folder reports error popup and keeps application running");
             Check(before.EquipmentCount == 2 && before.PcCount == 4 && before.Sources.Count(x => x.State == "이력 없음") == 3 && before.Sources[^1].State == "비활성", "monitor configured sources and no-history/disabled states without database");
+            var delayed = new DelayedFolderService();
+            var delayedPopup = new RecordingDialog();
+            var delayedVm = new DatasetHub.Modules.CollectionMonitoring.CollectionMonitoringViewModel(service, new ConfigurationService(), active,
+                delayed, delayedPopup, new FileLogger(), new EquipmentTests.TestConfirmation(), new Prism.Events.EventAggregator());
+            var oldRequest = delayedVm.OpenFolderAsync("slow");
+            Check(delayedVm.Status.Contains("확인 중") && !delayedVm.OpenFolderCommand.CanExecute("slow"), "pending folder shows progress and disables repeated path requests");
+            await delayedVm.OpenFolderAsync("slow");
+            await delayedVm.OpenFolderAsync("fast");
+            delayed.CompleteFailure(); await oldRequest;
+            Check(delayed.SlowStarts == 1 && delayedPopup.Message == "" && delayedVm.Status.Contains("fast"), "healthy folder opens independently; stale failure does not interrupt newer request");
+            await delayedVm.OpenFolderAsync("slow");
+            Check(delayedPopup.Message.Contains("slow"), "failure for the current request still shows an error popup");
             // Previous schema: no SourceModifiedUtc, no execution tables, one retained error.
             using (var db = new SqliteConnection($"Data Source={options.DatabasePath};Pooling=False"))
             {
@@ -105,6 +117,13 @@ internal static class MonitoringTests
             Console.WriteLine("All monitoring checks passed.");
         }
         finally { Directory.Delete(root,true); }
+    }
+    private sealed class DelayedFolderService : IDataFolderService
+    {
+        private readonly TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SlowStarts { get; private set; }
+        public Task OpenAsync(string path) { if (path != "slow") return Task.CompletedTask; SlowStarts++; return pending.Task; }
+        public void CompleteFailure() => pending.SetException(new IOException("controlled SMB timeout"));
     }
     private sealed class RecordingDialog : IAppDialog
     {
