@@ -4,11 +4,11 @@ using System.Text.Json;
 using DatasetHub.Core;
 using Microsoft.Data.Sqlite;
 namespace DatasetHub.Infrastructure;
-public sealed class CollectionMonitoringService(IConfigurationService configurations, ICollectionScheduleState schedules) : ICollectionMonitoringService
+public sealed class CollectionMonitoringService(IActiveCollectorConfiguration activeConfiguration, ICollectionScheduleState schedules) : ICollectionMonitoringService
 {
     private CollectorOptions Options(string path)
     {
-        var options = configurations.Read<CollectorOptions>(path);
+        var options = activeConfiguration.Read<CollectorOptions>();
         options.Validate(Path.GetDirectoryName(Path.GetFullPath(path))!); return options;
     }
     private static SqliteConnection? Open(string path)

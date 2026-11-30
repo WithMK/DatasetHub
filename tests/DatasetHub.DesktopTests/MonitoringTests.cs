@@ -21,7 +21,8 @@ internal static class MonitoringTests
                   new Equipment { MachineId = "M2", Enabled = false, Pcs = [new SourcePc { PcId = "DISABLED", SourceRoot = empty }] }] };
             var path = Path.Combine(root, "config.json");
             async Task Save() => await File.WriteAllTextAsync(path, JsonSerializer.Serialize(options));
-            await Save(); var schedules = new CollectionScheduleState(); var service = new CollectionMonitoringService(new ConfigurationService(), schedules);
+            await Save(); var schedules = new CollectionScheduleState(); var active = new ActiveCollectorConfiguration(new ConfigurationService());
+            active.Path = path; var service = new CollectionMonitoringService(active, schedules);
             var before = await service.ReadAsync(path, TimeSpan.Zero);
             Check(before.EquipmentCount == 2 && before.PcCount == 4 && before.Sources.Count(x => x.State == "이력 없음") == 3 && before.Sources[^1].State == "비활성", "monitor configured sources and no-history/disabled states without database");
             // Previous schema: no SourceModifiedUtc, no execution tables, one retained error.
@@ -62,6 +63,8 @@ internal static class MonitoringTests
             schedules.Stop(options.DatabasePath);
             Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources[0].State == "정상", "stopped or restarted Desktop does not imply communication outage");
             options.Equipments[0].Pcs.Add(new SourcePc { PcId = "NEW", SourceRoot = empty }); options.Equipments[1].Enabled = true; await Save();
+            Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources.All(x => x.PcId != "NEW"), "editing JSON alone does not change active configuration");
+            active.Path = path;
             var changed = await service.ReadAsync(path, TimeSpan.Zero);
             Check(changed.PcCount == 5 && changed.Sources.Single(x=>x.PcId=="NEW").State == "이력 없음" && changed.Sources.Single(x=>x.PcId=="DISABLED").State == "이력 없음", "equipment settings changes reflected by monitoring");
             var lastFull = changed.LastFullRunUtc;

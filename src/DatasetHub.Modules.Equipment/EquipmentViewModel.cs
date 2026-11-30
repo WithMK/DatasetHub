@@ -116,7 +116,14 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         var requested = ConfigPath;
         if (!await ConfirmLeaveAsync()) return false;
         IsBusy = true;
-        try { Apply(await configurations.LoadAsync(requested)); ConfigPath = LoadedPath; activeConfiguration.Path = LoadedPath; events.GetEvent<ConfigurationSelectedEvent>().Publish(LoadedPath); connectionTimer.Start(); Status = $"불러오기 완료 · 설비 {Equipments.Count}대 · 연결 확인 2분 주기"; return true; }
+        try
+        {
+            var loaded = await configurations.LoadAsync(requested);
+            activeConfiguration.Apply(loaded.Path, loaded.Json.ToJsonString());
+            Apply(loaded); ConfigPath = LoadedPath;
+            events.GetEvent<ConfigurationSelectedEvent>().Publish(LoadedPath);
+            connectionTimer.Start(); Status = $"설정 적용 완료 · 설비 {Equipments.Count}대 · 연결 확인 2분 주기"; return true;
+        }
         catch (Exception error) { Report("불러오기 실패", error); return false; }
         finally { IsBusy = false; }
     }
@@ -143,7 +150,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
                 "\n변경된 ID는 다른 설비 식별자로 취급됩니다. 기존 이력과 archive는 유지되며 자동 이동/연결되지 않습니다. 저장합니까?")) return false;
             IsBusy = true;
             Apply(await configurations.SaveAsync(snapshot));
-            Status = "저장 완료 · 현재 수집은 시작 시 설정을 유지합니다. 중지 후 다음 수집 시작부터 적용됩니다.";
+            Status = "저장 완료 · 실행 설정은 유지됩니다. 변경한 JSON을 사용하려면 다시 적용하세요.";
             logger.Write("설비 설정 저장: " + LoadedPath);
             events.GetEvent<ConfigurationSavedEvent>().Publish(LoadedPath); return true;
         }

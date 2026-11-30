@@ -34,7 +34,7 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<string> Messages { get; } = [];
     public ObservableCollection<string> SourceStatuses { get; } = [];
-    public string ConfigPath { get => configPath; set { configPath = value; activeConfiguration.Path = value; Changed(); CheckConfig(); } }
+    public string ConfigPath { get => configPath; set { activeConfiguration.Path = value; configPath = activeConfiguration.Path; Changed(); CheckConfig(); } }
     public DateTime? FromDate { get => fromDate; set { fromDate = value; Changed(); } }
     public DateTime? ToDate { get => toDate; set { toDate = value; Changed(); } }
     public string Status { get => status; private set { status = value; Changed(); events.GetEvent<StatusEvent>().Publish(value); } }
@@ -53,21 +53,15 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
         this.schedules = schedules;
         this.configuration = configuration; this.collector = collector; this.logger = logger; this.events = events;
         configPath = activeConfiguration.Path;
-        events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => ConfigPath = path, ThreadOption.UIThread);
+        events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => { configPath = path; Changed(nameof(ConfigPath)); CheckConfig(); }, ThreadOption.UIThread);
         events.GetEvent<ShutdownEvent>().Subscribe(RequestStop);
         start = new RelayCommand(() => _ = RunAsync(), () => running == null && configValid);
         stop = new RelayCommand(RequestStop, () => running != null);
-        events.GetEvent<ConfigurationSavedEvent>().Subscribe(path =>
-        {
-            if (running != null) return; // active run owns its immutable options snapshot
-            try { if (Path.GetFullPath(configPath).Equals(path, StringComparison.OrdinalIgnoreCase)) CheckConfig(); }
-            catch (Exception error) when (error is ArgumentException or NotSupportedException) { ShowBrowseError(error); }
-        }, ThreadOption.UIThread);
         CheckConfig();
     }
     private CollectorOptions ReadOptions(string path)
     {
-        var options = configuration.Read<CollectorOptions>(path);
+        var options = activeConfiguration.Read<CollectorOptions>();
         options.Validate(Path.GetDirectoryName(Path.GetFullPath(path))!);
         return options;
     }
@@ -79,7 +73,7 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
             configValid = true;
             Status = $"설정 확인 완료 · 설비 {options.Equipments.Count}대 · 저장 {options.ArchiveRoot}";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or NotSupportedException or InvalidOperationException)
         {
             configValid = false;
             Status = "설정 오류: " + e.Message;

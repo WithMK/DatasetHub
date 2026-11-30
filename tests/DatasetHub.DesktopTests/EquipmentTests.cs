@@ -99,6 +99,7 @@ internal static class EquipmentTests
             vm.SelectedEquipment.MachineId = "RENAMED"; dialog.Accept = false;
             Check(!await vm.SaveAsync() && dialog.LastMessage.Contains("MachineId"), "MachineId rename requires warning confirmation");
             dialog.Accept = true; Check(await vm.SaveAsync(), "confirmed MachineId rename saves");
+            Check(active.Read<CollectorOptions>().Equipments.All(x => x.MachineId != "RENAMED"), "saving does not apply a configuration snapshot");
             Check(snapshot.Equipments.Count == 1 && snapshot.Equipments[0].MachineId == "M01", "running collector snapshot unaffected by save");
             var next = new ConfigurationService().Read<CollectorOptions>(path); next.Validate(root);
             Check(next.Equipments.Count == 2 && next.Equipments[1].MachineId == "RENAMED", "next collector execution reads updated configuration");

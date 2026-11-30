@@ -35,10 +35,64 @@ public sealed class ConfigurationService : IConfigurationService
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     }) ?? throw new InvalidDataException("빈 설정 파일입니다.");
 }
-public sealed class ActiveCollectorConfiguration(IConfigurationService configuration) : IActiveCollectorConfiguration
+public sealed class ActiveCollectorConfiguration : IActiveCollectorConfiguration
 {
-    private string path = configuration.DefaultPath;
-    public string Path { get => Volatile.Read(ref path); set => Volatile.Write(ref path, value); }
+    private sealed record Snapshot(string Path, string Json);
+    private Snapshot? snapshot;
+    private string path;
+    private readonly string selectionPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DatasetHub", "active-collector.path");
+    public ActiveCollectorConfiguration(IConfigurationService configuration)
+    {
+        path = configuration.DefaultPath;
+        try
+        {
+            if (File.Exists(selectionPath)) path = File.ReadAllText(selectionPath).Trim();
+            if (File.Exists(path)) Set(path, File.ReadAllText(path));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
+        { System.Diagnostics.Trace.WriteLine("시작 설정 적용 실패: " + error); }
+    }
+    public string Path
+    {
+        get => Volatile.Read(ref snapshot)?.Path ?? Volatile.Read(ref path);
+        set
+        {
+            var full = System.IO.Path.GetFullPath(value);
+            Set(full, File.ReadAllText(full));
+        }
+    }
+    public void Apply(string path, string json)
+    {
+        Set(path, json);
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(selectionPath)!);
+            var temp = selectionPath + ".tmp";
+            File.WriteAllText(temp, Path);
+            File.Move(temp, selectionPath, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.WriteLine("선택한 설정 경로 저장 실패: " + error); }
+    }
+    private void Set(string path, string json)
+    {
+        var full = System.IO.Path.GetFullPath(path);
+        var options = JsonSerializer.Deserialize<CollectorOptions>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+        }) ?? throw new InvalidDataException("빈 설정 파일입니다.");
+        options.Validate(System.IO.Path.GetDirectoryName(full)!);
+        Volatile.Write(ref snapshot, new Snapshot(full, json));
+        Volatile.Write(ref this.path, full);
+    }
+    public T Read<T>()
+    {
+        var selected = Volatile.Read(ref snapshot) ?? throw new InvalidOperationException("설비 관리에서 실행 설정을 적용하세요.");
+        return JsonSerializer.Deserialize<T>(selected.Json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
+            ?? throw new InvalidDataException("빈 설정 파일입니다.");
+    }
 }
 public sealed class FileLogger : IAppLogger
 {

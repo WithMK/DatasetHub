@@ -51,11 +51,6 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
         StopCommand = new(() => retry?.Cancel(), () => retry != null);
         timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         timer.Tick += async (_, _) => await RefreshAsync();
-        events.GetEvent<ConfigurationSavedEvent>().Subscribe(async path =>
-        {
-            try { if (string.Equals(System.IO.Path.GetFullPath(configPath), path, StringComparison.OrdinalIgnoreCase)) await RefreshAsync(); }
-            catch (Exception error) { logger.Write("설정 저장 알림 경로 확인 실패", error); }
-        }, ThreadOption.UIThread);
         events.GetEvent<ShutdownEvent>().Subscribe(() => { timer.Stop(); retry?.Cancel(); });
     }
     private bool CanRetry() => retry == null && Selected != null && Selected.State != "비활성";
