@@ -22,6 +22,7 @@ public partial class App : PrismApplication
         registry.RegisterSingleton<ICollectionMonitoringService, CollectionMonitoringService>();
         registry.RegisterSingleton<IActiveCollectorConfiguration, ActiveCollectorConfiguration>();
         registry.RegisterSingleton<IEquipmentConfigurationService, EquipmentConfigurationService>();
+        registry.RegisterSingleton<IConfigurationFileSelectionService, ConfigFileSelectionService>();
         registry.RegisterSingleton<IConfirmationService, ConfirmationService>();
         registry.RegisterSingleton<ICloseGuard, CloseGuard>();
         registry.RegisterSingleton<IPathReader, PathReader>();

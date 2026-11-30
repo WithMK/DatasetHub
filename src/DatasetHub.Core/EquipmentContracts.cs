@@ -9,6 +9,10 @@ public interface IEquipmentConfigurationService
     Task<EquipmentDocument> SaveAsync(EquipmentDocument document);
     void Validate(EquipmentDocument document);
 }
+public interface IConfigurationFileSelectionService
+{
+    string? Select(string currentPath);
+}
 public enum UnsavedDecision { Save, Discard, Cancel }
 public interface IConfirmationService
 {

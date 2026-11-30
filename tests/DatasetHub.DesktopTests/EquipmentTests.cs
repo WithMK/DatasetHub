@@ -39,8 +39,17 @@ internal static class EquipmentTests
             snapshot.Validate(root);
             var dialog = new TestConfirmation(); var close = new CloseGuard(); var events = new EventAggregator();
             var probe = new PathProbeService(new PathReader());
-            var vm = new EquipmentViewModel(store, new ConfigurationService(), dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
+            var picker = new TestFileSelection();
+            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
             Check(await vm.LoadAsync(), "equipment configuration load");
+            var alternate = Path.Combine(root, "alternate.json");
+            await File.WriteAllTextAsync(alternate, raw.Replace("M01", "M03"));
+            Check(!await vm.BrowseAsync() && vm.ConfigPath == path && vm.LoadedPath == path, "cancel file selection keeps loaded settings");
+            picker.Selected = alternate;
+            Check(await vm.BrowseAsync() && vm.ConfigPath == alternate && vm.LoadedPath == alternate &&
+                vm.Equipments[0].MachineId == "M03", "selected JSON is loaded, not only selected");
+            vm.ConfigPath = path;
+            Check(await vm.LoadAsync() && vm.Equipments[0].MachineId == "M01", "typed path reloads JSON");
             vm.AddEquipmentCommand.Execute();
             var added = vm.SelectedEquipment!; added.MachineId = "M02"; added.Enabled = false;
             vm.AddPcCommand.Execute(); vm.SelectedPc!.PcId = "INSPECT"; vm.SelectedPc.ImageSourceRoot = "images";
@@ -114,7 +123,7 @@ internal static class EquipmentTests
             }
             else Console.WriteLine("SKIP real UNC share (DATASETHUB_TEST_SHARE not set)");
             var slow = new ControlledProbe();
-            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
+            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
             Check(asyncVm.IsBusy && !checking.IsCompleted, "path checking asynchronous; dispatcher remains available");
@@ -159,6 +168,11 @@ internal static class EquipmentTests
         public UnsavedDecision Decision { get; set; } = UnsavedDecision.Discard;
         public bool Confirm(string message) { LastMessage = message; return Accept; }
         public UnsavedDecision UnsavedChanges() => Decision;
+    }
+    private sealed class TestFileSelection : IConfigurationFileSelectionService
+    {
+        public string? Selected { get; set; }
+        public string? Select(string currentPath) => Selected;
     }
     private sealed class DeniedReader : IPathReader { public PathAccessResult Read(string fullPath) => throw new UnauthorizedAccessException("test denied"); }
     private sealed class ControlledProbe : IPathProbeService

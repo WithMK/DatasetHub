@@ -9,6 +9,7 @@ namespace DatasetHub.Modules.Equipment;
 public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
 {
     private readonly IEquipmentConfigurationService configurations;
+    private readonly IConfigurationFileSelectionService fileSelection;
     private readonly IConfirmationService confirmations;
     private readonly IPathProbeService probes;
     private readonly IAppLogger logger;
@@ -29,6 +30,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     public EquipmentEditor? SelectedEquipment { get => selectedEquipment; set { SetProperty(ref selectedEquipment, value); SelectedPc = value?.Pcs.FirstOrDefault(); Refresh(); } }
     public PcEditor? SelectedPc { get => selectedPc; set { SetProperty(ref selectedPc, value); Refresh(); } }
     public DelegateCommand LoadCommand { get; }
+    public DelegateCommand BrowseCommand { get; }
     public DelegateCommand SaveCommand { get; }
     public DelegateCommand AddEquipmentCommand { get; }
     public DelegateCommand DeleteEquipmentCommand { get; }
@@ -36,11 +38,13 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     public DelegateCommand DeletePcCommand { get; }
     public DelegateCommand CheckConnectionsCommand { get; }
     public EquipmentViewModel(IEquipmentConfigurationService configurations, IConfigurationService defaults,
+        IConfigurationFileSelectionService fileSelection,
         IConfirmationService confirmations, IPathProbeService probes, ICloseGuard closeGuard, IAppLogger logger, IEventAggregator events)
     {
-        this.configurations = configurations; this.confirmations = confirmations; this.probes = probes; this.logger = logger; this.events = events;
+        this.configurations = configurations; this.fileSelection = fileSelection; this.confirmations = confirmations; this.probes = probes; this.logger = logger; this.events = events;
         configPath = defaults.DefaultPath;
         LoadCommand = new(async () => await LoadAsync(), () => !IsBusy);
+        BrowseCommand = new(async () => await BrowseAsync(), () => !IsBusy);
         SaveCommand = new(async () => await SaveAsync(), () => CanEdit);
         AddEquipmentCommand = new(AddEquipment, () => CanEdit);
         DeleteEquipmentCommand = new(DeleteEquipment, () => CanEdit && SelectedEquipment != null);
@@ -51,7 +55,7 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
     }
     private void Refresh()
     {
-        LoadCommand?.RaiseCanExecuteChanged(); SaveCommand?.RaiseCanExecuteChanged(); AddEquipmentCommand?.RaiseCanExecuteChanged();
+        LoadCommand?.RaiseCanExecuteChanged(); BrowseCommand?.RaiseCanExecuteChanged(); SaveCommand?.RaiseCanExecuteChanged(); AddEquipmentCommand?.RaiseCanExecuteChanged();
         DeleteEquipmentCommand?.RaiseCanExecuteChanged(); AddPcCommand?.RaiseCanExecuteChanged(); DeletePcCommand?.RaiseCanExecuteChanged(); CheckConnectionsCommand?.RaiseCanExecuteChanged();
     }
     private void Changed() => IsDirty = true;
@@ -109,6 +113,18 @@ public sealed class EquipmentViewModel : BindableBase, IConfirmNavigationRequest
         try { Apply(await configurations.LoadAsync(requested)); ConfigPath = LoadedPath; Status = $"불러오기 완료 · 설비 {Equipments.Count}대"; return true; }
         catch (Exception error) { Report("불러오기 실패", error); return false; }
         finally { IsBusy = false; }
+    }
+    public async Task<bool> BrowseAsync()
+    {
+        if (IsBusy) return false;
+        try
+        {
+            var selected = fileSelection.Select(ConfigPath);
+            if (string.IsNullOrWhiteSpace(selected)) return false;
+            ConfigPath = selected;
+            return await LoadAsync();
+        }
+        catch (Exception error) { Report("파일 선택 실패", error); return false; }
     }
     public async Task<bool> SaveAsync()
     {

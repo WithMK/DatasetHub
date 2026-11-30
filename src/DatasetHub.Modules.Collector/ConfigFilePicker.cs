@@ -1,4 +1,5 @@
 using System.Windows;
+using DatasetHub.Core;
 
 namespace DatasetHub.Desktop;
 
@@ -23,5 +24,15 @@ public static class ConfigFilePicker
         if (string.IsNullOrWhiteSpace(dialog.FileName)) return false;
         setPath(dialog.FileName);
         return true;
+    }
+}
+
+public sealed class ConfigFileSelectionService : IConfigurationFileSelectionService
+{
+    public string? Select(string currentPath)
+    {
+        string? selected = null;
+        ConfigFilePicker.Select(new ConfigFileDialog(Application.Current.MainWindow, currentPath), path => selected = path);
+        return selected;
     }
 }
