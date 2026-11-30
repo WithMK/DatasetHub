@@ -88,6 +88,12 @@ ZIP 실행본에서는 두 번째 명령을 `.\DatasetHub.Desktop.exe`로 바꾸
 
 기존 EXE에서 왼쪽 메뉴로 데이터 수집과 모듈 예제를 전환합니다. [아키텍처 및 새 모듈 추가 방법](docs/UI-FRAMEWORK.md)을 참고하세요.
 
+## 개발 PC 연결 확인
+
+Studio를 실행하는 개발 PC에서 `Start-Studio-LAN.bat`를 열고, 서버 PC의 DatasetHub Desktop에서 `개발 PC 연결` 메뉴에 개발 PC의 IPv4를 등록합니다. 서버에서 30초마다 `http://개발PC_IP:5173/__studio/health`를 조회하고 성공/실패, 응답 시각과 오류를 표시합니다. 화면을 닫으면 확인을 중단합니다. 등록 목록은 `config/development-pcs.json`에 원자적으로 저장하며 Collector의 JSON을 변경하지 않습니다. 개발 PC에서 인바운드 TCP 5173 허용이 필요할 수 있습니다. 이는 **Studio 시험용 웹 서버의 도달 여부**이며 실제 수집이나 데이터 API의 상태를 나타내지 않습니다.
+
+자세한 사용 순서는 [개발 PC 연결 확인](docs/DEVELOPMENT-PC-CONNECTION.md)을 참고하세요.
+
 ## 설비 관리
 
 `설비 관리` 메뉴에서 기존 JSON을 불러와 설비·PC·로그/이미지 경로를 수정하고 저장할 수 있습니다. [사용법과 수집 중 적용 정책](docs/EQUIPMENT-MANAGEMENT.md)을 참고하세요.
