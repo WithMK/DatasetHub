@@ -33,6 +33,15 @@ internal static class EquipmentTests
             """;
             await File.WriteAllTextAsync(path, raw, new UTF8Encoding(true));
             var store = new EquipmentConfigurationService();
+            var designPath = Path.Combine(root, "design.json");
+            var designExample = await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(new ConfigurationService().DefaultPath)!, "collector.example.json"));
+            await File.WriteAllTextAsync(designPath, designExample);
+            try { await store.LoadAsync(designPath); throw new Exception("design-only example was accepted"); }
+            catch (InvalidDataException error)
+            {
+                Check(error.Message.Contains("collector.local-example.json"), "design-only JSON points to runnable configuration");
+            }
+            Check(await File.ReadAllTextAsync(designPath) == designExample, "design-only JSON remains unchanged");
             var doc = await store.LoadAsync(path);
             Check(doc.Json["destinationRoot"]!.GetValue<string>() == "archive", "legacy destinationRoot and UTF-8 BOM load");
             var snapshot = new ConfigurationService().Read<CollectorOptions>(path);
