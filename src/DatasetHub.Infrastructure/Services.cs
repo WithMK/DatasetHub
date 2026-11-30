@@ -35,6 +35,11 @@ public sealed class ConfigurationService : IConfigurationService
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     }) ?? throw new InvalidDataException("빈 설정 파일입니다.");
 }
+public sealed class ActiveCollectorConfiguration(IConfigurationService configuration) : IActiveCollectorConfiguration
+{
+    private string path = configuration.DefaultPath;
+    public string Path { get => Volatile.Read(ref path); set => Volatile.Write(ref path, value); }
+}
 public sealed class FileLogger : IAppLogger
 {
     private readonly object gate = new();

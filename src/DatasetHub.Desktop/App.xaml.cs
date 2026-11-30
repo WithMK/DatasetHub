@@ -14,11 +14,13 @@ public partial class App : PrismApplication
 {
     private bool closeApproved, checkingClose;
     private ApplicationHeartbeat? heartbeat;
+    private HubStatusApi? statusApi;
     protected override Window CreateShell() => Container.Resolve<DatasetHub.Shell.MainWindow>();
     protected override void RegisterTypes(IContainerRegistry registry)
     {
         registry.RegisterSingleton<ICollectionScheduleState, CollectionScheduleState>();
         registry.RegisterSingleton<ICollectionMonitoringService, CollectionMonitoringService>();
+        registry.RegisterSingleton<IActiveCollectorConfiguration, ActiveCollectorConfiguration>();
         registry.RegisterSingleton<IEquipmentConfigurationService, EquipmentConfigurationService>();
         registry.RegisterSingleton<IConfirmationService, ConfirmationService>();
         registry.RegisterSingleton<ICloseGuard, CloseGuard>();
@@ -41,7 +43,9 @@ public partial class App : PrismApplication
     {
         base.OnInitialized();
         try { heartbeat = new ApplicationHeartbeat(); } catch(Exception error) { Container.Resolve<IAppLogger>().Write("Heartbeat 초기화 실패",error); }
-        Exit += (_, _) => heartbeat?.Dispose();
+        statusApi = new HubStatusApi(Container.Resolve<ICollectionMonitoringService>(), Container.Resolve<IActiveCollectorConfiguration>(), Container.Resolve<IAppLogger>());
+        _ = statusApi.StartAsync();
+        Exit += (_, _) => { statusApi?.Dispose(); heartbeat?.Dispose(); };
         var args = Environment.GetCommandLineArgs();
         if(args.Length == 3 && args[1] == "--collect")
             _ = MainWindow.Dispatcher.BeginInvoke(() =>

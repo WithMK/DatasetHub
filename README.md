@@ -92,6 +92,10 @@ ZIP 실행본에서는 두 번째 명령을 `.\DatasetHub.Desktop.exe`로 바꾸
 
 `설비 관리` 메뉴에서 기존 JSON을 불러와 설비·PC·로그/이미지 경로를 수정하고 저장할 수 있습니다. [사용법과 수집 중 적용 정책](docs/EQUIPMENT-MANAGEMENT.md)을 참고하세요.
 
+## Studio에서 수집 상태 조회
+
+Desktop 실행 중 `127.0.0.1:5180/api/hub/status`에 읽기 전용 상태 API를 제공합니다. 활성 Collector 설정 파일의 설비/PC 목록과 기존 SQLite 수집 이력·공유 경로 접근 결과를 사용합니다. API는 서버 PC 안에서만 접속할 수 있으며, Studio의 `Start-Studio-Connected.bat`가 같은 서버에서 이를 프록시합니다. 웹 새로고침은 SMB 폴더를 재탐색하지 않습니다. 수집이 멈춘 상태에서 과거 접근 성공을 현재 통신 성공으로 해석하지 마세요. 자세한 사용법은 [Studio 연동](docs/STUDIO-HUB-STATUS.md)을 참고하세요.
+
 ## 수집 모니터링
 
 `수집 모니터링`에서 PC별 마지막 실행·정상 완료 시각, 로그/이미지 실적, 실행·오류 이력을 조회하고 선택 설비/PC를 기간 지정 재수집할 수 있습니다. [상태 판정 및 사용법](docs/COLLECTION-MONITORING.md)을 참고하세요.

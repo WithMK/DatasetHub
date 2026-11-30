@@ -34,7 +34,7 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<string> Messages { get; } = [];
     public ObservableCollection<string> SourceStatuses { get; } = [];
-    public string ConfigPath { get => configPath; set { configPath = value; Changed(); CheckConfig(); } }
+    public string ConfigPath { get => configPath; set { configPath = value; activeConfiguration.Path = value; Changed(); CheckConfig(); } }
     public DateTime? FromDate { get => fromDate; set { fromDate = value; Changed(); } }
     public DateTime? ToDate { get => toDate; set { toDate = value; Changed(); } }
     public string Status { get => status; private set { status = value; Changed(); events.GetEvent<StatusEvent>().Publish(value); } }
@@ -46,11 +46,14 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
     public ICommand StartCommand => start;
     public ICommand StopCommand => stop;
 
-    public CollectorViewModel(IConfigurationService configuration, ICollectorService collector, IAppLogger logger, IEventAggregator events, ICollectionScheduleState schedules)
+    private readonly IActiveCollectorConfiguration activeConfiguration;
+    public CollectorViewModel(IConfigurationService configuration, ICollectorService collector, IAppLogger logger, IEventAggregator events, ICollectionScheduleState schedules, IActiveCollectorConfiguration activeConfiguration)
     {
+        this.activeConfiguration = activeConfiguration;
         this.schedules = schedules;
         this.configuration = configuration; this.collector = collector; this.logger = logger; this.events = events;
         configPath = configuration.DefaultPath;
+        activeConfiguration.Path = configPath;
         events.GetEvent<ShutdownEvent>().Subscribe(RequestStop);
         start = new RelayCommand(() => _ = RunAsync(), () => running == null && configValid);
         stop = new RelayCommand(RequestStop, () => running != null);
