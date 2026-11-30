@@ -5,6 +5,7 @@ using DatasetHub.Modules.Collector;
 using DatasetHub.Modules.Example;
 using DatasetHub.Modules.Equipment;
 using DatasetHub.Modules.CollectionMonitoring;
+using DatasetHub.Modules.DevelopmentPc;
 using Prism.DryIoc;
 using Prism.Events;
 using Prism.Ioc;
@@ -36,6 +37,7 @@ public partial class App : PrismApplication
         catalog.AddModule<ExampleModule>();
         catalog.AddModule<EquipmentModule>();
         catalog.AddModule<CollectionMonitoringModule>();
+        catalog.AddModule<DevelopmentPcModule>();
     }
     protected override void OnInitialized()
     {
