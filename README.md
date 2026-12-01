@@ -14,6 +14,10 @@ Visual Studio 2026으로 빌드할 경우:
 
 실행 파일 창 제목은 `DatasetHub`이며 왼쪽 메뉴에서 각 모듈을 엽니다. 오래된 EXE의 `찾아보기` 종료 문제가 남아 있다면 브랜치를 업데이트하고 솔루션을 **정리 → 다시 빌드**하세요. VS를 사용한 실행 안내는 [docs/visual-studio.md](docs/visual-studio.md)에 있습니다.
 
+## 실시간 로그·이미지 생성기 (초안)
+
+별도 프로그램 `DatasetHub.Simulator`로 실제 시간에 맞춰 제어/검사 로그와 CSI/Side BMP 이미지를 생성할 수 있습니다. `Start-Simulator.bat --fast --cycles 2`로 약 12초 시험을 시작하세요. 기본 설정은 `config/simulator.example.json`이며 출력 폴더는 `runtime/simulator-source`입니다. 실행 중 콘솔에 표시되는 시험용 `collector.json`을 Hub 설비 관리에서 적용하면 수집을 검증할 수 있습니다. 자세한 설정·경로·검증 방법은 [생성기 설명서](docs/SIMULATOR.md)를 참고하세요.
+
 ## 모의 로그로 첫 수집 확인
 
 VS 빌드본은 **솔루션 루트(`DataCollect`)**의 PowerShell에서 아래처럼 실행합니다. ZIP 실행본은 압축을 해제한 프로그램 폴더에서 같은 명령을 사용합니다.

@@ -55,6 +55,8 @@ jobs:
             if ($output -notmatch 'identity mismatch') { throw 'PID identity protection failed.' }
             Write-Host 'PASS independent watchdog UI stall and PID reuse guards'
           } finally { Remove-Item $healthPath -ErrorAction SilentlyContinue }
+      - name: Real-time simulator and Collector integration
+        run: dotnet run --project tests/DatasetHub.SimulatorTests --configuration Release
       - run: dotnet run --project tests/DatasetHub.SmokeTests --configuration Release
       - shell: pwsh
         run: |
