@@ -13,4 +13,4 @@
 
 ## 실시간 생성기 초안
 
-`Start-Simulator.bat --fast --cycles 2`로 실제 시간 기반 로그·CSI/Side BMP 생성을 시험할 수 있습니다. 기본 설정은 `config/simulator.example.json`, 실행 파일은 `simulator/DatasetHub.Simulator.exe`입니다. 함께 제공되는 [SIMULATOR.md](../SIMULATOR.md)에 설정과 Hub 연결 방법이 있습니다.
+`Start-Simulator.bat --fast --cycles 2`로 실제 시간 기반 로그·CSI/Side BMP 생성을 시험할 수 있습니다. 기본 설정은 `config/simulator.example.json`, 실행 파일은 `simulator/DatasetHub.Simulator.exe`입니다. 함께 제공되는 `SIMULATOR.md`에 설정과 Hub 연결 방법이 있습니다.

@@ -69,6 +69,10 @@ jobs:
         run: |
           ./scripts/Build-WindowsBundle.ps1
           $bundle = Join-Path $PWD 'artifacts/DatasetHub-Windows-x64'
+          & (Join-Path $bundle 'simulator/DatasetHub.Simulator.exe') --fast --cycles 1
+          if ($LASTEXITCODE -ne 0) { throw 'Published simulator failed.' }
+          $manifest = Get-ChildItem (Join-Path $bundle 'runtime/simulator-source/_validation') -Filter manifest.json -Recurse | Select-Object -First 1
+          if (!$manifest -or (Get-Content $manifest.FullName -Raw | ConvertFrom-Json).completedProducts -ne 1) { throw 'Published simulator manifest missing or incomplete.' }
           & (Join-Path $bundle 'scripts/New-MockLogs.ps1')
           & (Join-Path $bundle 'console/DatasetHub.Collector.exe') (Join-Path $bundle 'config/collector.local-example.json') 20261026 20261026
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
