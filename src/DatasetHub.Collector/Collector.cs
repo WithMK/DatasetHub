@@ -15,14 +15,17 @@ public sealed class Collector(CollectorOptions options, Action<CollectionProgres
     {
         if (from > to) throw new ArgumentException("Invalid date range.");
         Directory.CreateDirectory(options.ArchiveRoot);
+        Directory.CreateDirectory(options.DataRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(options.DatabasePath)!);
         // One writer process per archive AND database. Locks are released by the OS on a crash.
         using var archiveLock = new FileStream(Path.Combine(options.ArchiveRoot, ".collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        // Parent-root and explicit Data-root configurations can point to the same output tree.
+        using var dataLock = options.DataRoot.Equals(options.ArchiveRoot, StringComparison.OrdinalIgnoreCase) ? null
+            : new FileStream(Path.Combine(options.DataRoot, ".collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         using var databaseLock = new FileStream(options.DatabasePath + ".collector.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         using var history = new History(options.DatabasePath);
         var reliability = new ReliabilityJournal(options.DatabasePath); reliability.Initialize();
         var result = new CollectionResult();
-        var mirrorOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         history.BeginRun(from, to, scope);
         try
         {
@@ -79,11 +82,6 @@ public sealed class Collector(CollectorOptions options, Action<CollectionProgres
                             progress?.Invoke(new CollectionProgress(machine.MachineId, pc.PcId, relative, "확인 중"));
                             try
                             {
-                                var owner = machine.MachineId + "/" + pc.PcId;
-                                var targetKey = machine.MachineId + "/" + relative;
-                                if (mirrorOwners.TryGetValue(targetKey, out var existingOwner) && existingOwner != owner)
-                                    throw new IOException($"저장 경로 중복: {relative} ({existingOwner}, {owner}). 원본별 파일명이 고유해야 합니다.");
-                                mirrorOwners[targetKey] = owner;
                                 await CollectAsync(machine.MachineId, pc.PcId, relative, file, history, result, token);
                             }
                             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -150,7 +148,7 @@ public sealed class Collector(CollectorOptions options, Action<CollectionProgres
             }
             RejectLink(marker);
         }
-        var mirror = Path.Combine(options.ArchiveRoot, machine, relative);
+        var mirror = Path.Combine(options.DataRoot, machine, pc, "Log", relative);
         var mirrorDirectory = Path.GetDirectoryName(mirror)!;
         Directory.CreateDirectory(mirrorDirectory);
         RejectLink(mirrorDirectory);
@@ -272,7 +270,7 @@ public sealed class Collector(CollectorOptions options, Action<CollectionProgres
     }
     private async Task PreservePreviousVersionAsync(string machine, string pc, string relative, string previous, CancellationToken token)
     {
-        var versions = Path.Combine(options.ArchiveRoot, machine, pc, ".snapshots", relative);
+        var versions = Path.Combine(options.DataRoot, machine, pc, ".snapshots", "Log", relative);
         Directory.CreateDirectory(versions);
         for (var dir = versions; dir != null; dir = Path.GetDirectoryName(dir)) RejectLink(dir);
         var priorHash = await HashAsync(previous, token);

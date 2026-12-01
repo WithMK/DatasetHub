@@ -6,6 +6,9 @@ public sealed class CollectorOptions
     public string ArchiveRoot { get; set; } = "";
     public string DestinationRoot { get; set; } = "";
     public string DatabasePath { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DataRoot => Path.GetFileName(Path.TrimEndingDirectorySeparator(ArchiveRoot)).Equals("Data", StringComparison.OrdinalIgnoreCase)
+        ? ArchiveRoot : Path.Combine(ArchiveRoot, "Data");
     public string CompletionSuffix { get; set; } = "";
     public int ImageStableSeconds { get; set; } = 30;
     public List<Equipment> Equipments { get; set; } = [];

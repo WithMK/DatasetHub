@@ -1,7 +1,7 @@
 # Collection Reliability
 
 공통 기준: [Equipment AI Platform 아키텍처](https://github.com/WithMK/EquipmentAIPlatform/blob/main/docs/ECOSYSTEM_ARCHITECTURE.md).
-SMB Pull, 로그 증분, 이미지 안정화/SHA-256, 저장 경로, JSON과 기존 SQLite 이력을 유지합니다.
+SMB Pull, 로그 증분, 이미지 안정화/SHA-256, JSON과 기존 SQLite 이력을 유지합니다. 복사본 저장 구조는 최신 PC별 Data/Log/Image 구조를 따릅니다.
 
 ## 작업 전 분석
 

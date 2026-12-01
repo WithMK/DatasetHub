@@ -70,7 +70,7 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
     {
         var relative = Path.GetRelativePath(pc.ImageSourceRoot, source);
         var key = "Image/" + relative.Replace('\\', '/');
-        var target = Path.Combine(options.ArchiveRoot, machine, "Image", pc.PcId, relative);
+        var target = Path.Combine(options.DataRoot, machine, pc.PcId, "Image", relative);
         var directory = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(directory);
         // Reject links in every destination component, not only the final file.

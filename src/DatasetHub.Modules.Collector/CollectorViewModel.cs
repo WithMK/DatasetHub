@@ -71,7 +71,7 @@ public sealed class CollectorViewModel : INotifyPropertyChanged
         {
             var options = ReadOptions(configPath);
             configValid = true;
-            Status = $"설정 확인 완료 · 설비 {options.Equipments.Count}대 · 저장 {options.ArchiveRoot}";
+            Status = $"설정 확인 완료 · 설비 {options.Equipments.Count}대 · 저장 {options.DataRoot}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or NotSupportedException or InvalidOperationException)
         {

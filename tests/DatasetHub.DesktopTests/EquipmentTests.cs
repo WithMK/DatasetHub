@@ -128,7 +128,7 @@ internal static class EquipmentTests
             vm.SelectedEquipment = vm.Equipments[1]; vm.SelectedPc = vm.SelectedEquipment.Pcs[1];
             vm.DeletePcCommand.Execute(); Check(vm.SelectedEquipment.Pcs.Count == 1, "PC delete");
             vm.DeleteEquipmentCommand.Execute(); Check(vm.Equipments.Count == 1, "equipment delete");
-            Check(await vm.SaveAsync() && File.Exists(Path.Combine(root, "archive", "M01", "20261103", "test.log")) && File.Exists(Path.Combine(root, "history.db")), "settings delete never deletes archive or database");
+            Check(await vm.SaveAsync() && File.Exists(Path.Combine(root, "archive", "Data", "M01", "CTRL", "Log", "20261103", "test.log")) && File.Exists(Path.Combine(root, "history.db")), "settings delete never deletes archive or database");
             vm.SelectedEquipment!.Enabled = false;
             dialog.Decision = UnsavedDecision.Cancel;
             Check(!await close.CanCloseAsync() && vm.IsDirty, "unsaved exit cancelled");
