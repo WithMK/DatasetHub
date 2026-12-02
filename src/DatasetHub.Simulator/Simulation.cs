@@ -57,11 +57,12 @@ public sealed class Simulation(SimulatorOptions options)
         var state = "Completed";
         using var workers = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SimulationResult? result = null;
+        var sequence = new ProductSequence(options.OutputRoot);
         try
         {
             await Task.WhenAll(options.Machines.Select(async (m, index) =>
             {
-                try { await GenerateMachine(m, index, run, auditRoot, workers.Token); }
+                try { await GenerateMachine(m, index, auditRoot, sequence, workers.Token); }
                 catch { await workers.CancelAsync(); throw; }
             }));
         }
@@ -87,32 +88,26 @@ public sealed class Simulation(SimulatorOptions options)
 
     private string Source(SimulatedMachine m, string pc, string kind) => Path.Combine(options.OutputRoot, m.MachineId, pc, kind);
 
-    private async Task GenerateMachine(SimulatedMachine machine, int index, string run, string auditRoot, CancellationToken token)
+    private async Task GenerateMachine(SimulatedMachine machine, int index, string auditRoot, ProductSequence sequence, CancellationToken token)
     {
         var random = new Random(unchecked(options.Seed + index * 7919));
-        var lot = "LOT_" + machine.MachineId + "_" + run;
         for (var cycle = 1; options.Cycles == 0 || cycle <= options.Cycles; cycle++)
         {
             token.ThrowIfCancellationRequested();
-            var product = $"P_{machine.MachineId}_{run}_{cycle:D6}";
+            var product = await sequence.NextAsync(token);
+            var lot = "L" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var duration = options.CycleSeconds * (1 + (random.NextDouble() * 2 - 1) * options.TimingJitter);
             var ng = random.NextDouble() < options.NgProbability;
             var clock = Stopwatch.StartNew();
-            var starts = new Dictionary<(string Pc, string Operation), (string Id, DateTimeOffset Time)>();
+            var starts = new Dictionary<(string Pc, string Operation), DateTimeOffset>();
             async Task At(double fraction, string pc, string scope, string name, string status, string detail = "")
             {
                 var remaining = TimeSpan.FromSeconds(duration * fraction) - clock.Elapsed;
                 if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
                 var occurred = DateTimeOffset.Now;
-                if (status == "Start")
-                {
-                    var id = $"{product}_{name}";
-                    starts[(pc, name)] = (id, occurred);
-                    detail = $"ExecId={id};" + detail;
-                }
+                if (status == "Start") starts[(pc, name)] = occurred;
                 else if (status == "End" && starts.TryGetValue((pc, name), out var start))
-                    detail = $"ExecId={start.Id};DurationMs={(long)(occurred - start.Time).TotalMilliseconds};" + detail;
-                detail = "Simulated=true;" + detail.TrimEnd(';');
+                    detail = $"DurationMs={(long)(occurred - start).TotalMilliseconds}" + (detail.Length > 0 ? ";" + detail : "");
                 await Task.Delay(random.Next(options.MaxWriteDelayMs + 1), token);
                 var relative = StandardLog.RelativePath(machine.MachineId, pc, occurred);
                 var path = Path.Combine(options.OutputRoot, relative);
@@ -121,39 +116,46 @@ public sealed class Simulation(SimulatorOptions options)
                 files[path] = relative;
                 await Audit(auditRoot, new { occurred, written = DateTimeOffset.Now, machine.MachineId, pc, lot, product, name, status, detail, path }, token);
             }
-            await At(0, machine.ControlPcId, "Loader", "Product_Process", "Start", "InputForm=FullBar");
+            async Task RecordImage(InspectionMetadata metadata)
+            {
+                var scope = metadata.InspectionType == "CSI" ? "Table" : "Unloader";
+                var detail = $"ImageId={metadata.ImageId};Result={metadata.Result}";
+                await At(0, machine.ControlPcId, scope, "Image_ResultReceived", "Event", detail);
+                await At(0, machine.InspectionPcId, scope, "Image_Result", "Event", detail);
+            }
+            await At(0, machine.ControlPcId, "Loader", "Product_Process", "Start");
             await At(0, machine.ControlPcId, "Loader", "Product_InputPick", "Start");
             await At(.05, machine.ControlPcId, "Loader", "Product_InputPick", "End", "Result=OK");
-            await At(.08, machine.ControlPcId, "Loader", "PreHeating", "Start", "SetTemp_C=180.0");
-            await At(.28, machine.ControlPcId, "Loader", "PreHeating", "End",
-                "Result=OK;ActualTemp_C=" + (175 + random.NextDouble() * 10).ToString("F1", CultureInfo.InvariantCulture));
-            await At(.38, machine.InspectionPcId, "Table", "CSI_Inspection", "Start", $"ExpectedPoints={options.CsiImages}");
-            await Images(machine, "CSI", options.CsiImages, lot, product, ng, auditRoot, token);
-            await At(.38, machine.InspectionPcId, "Table", "CSI_Inspection", "End", $"Result=OK;CompletedPoints={options.CsiImages}");
+            await At(.08, machine.ControlPcId, "Loader", "PreHeating", "Start");
+            await At(.28, machine.ControlPcId, "Loader", "PreHeating", "End", "Result=OK");
+            await At(.38, machine.ControlPcId, "Table", "CSI_Inspection", "Start");
+            await Images(machine, "CSI", options.CsiImages, lot, product, ng, auditRoot, RecordImage, token);
+            await At(.38, machine.ControlPcId, "Table", "CSI_Inspection", "End", "Result=OK");
             await At(.42, machine.ControlPcId, "Table", "Blade_Cutting", "Start");
             await At(.56, machine.ControlPcId, "Table", "Blade_Cutting", "End", "Result=OK");
-            await At(.72, machine.InspectionPcId, "Unloader", "Side_Inspection", "Start", $"ExpectedPoints={options.SideImages}");
-            await Images(machine, "Side", options.SideImages, lot, product, ng, auditRoot, token);
-            await At(.72, machine.InspectionPcId, "Unloader", "Side_Inspection", "End", $"Result=OK;CompletedPoints={options.SideImages}");
-            var verdict = ng ? "FinalJudge=NG;DefectType=synthetic-scratch" : "FinalJudge=OK;DefectType=None";
+            await At(.72, machine.ControlPcId, "Unloader", "Side_Inspection", "Start");
+            await Images(machine, "Side", options.SideImages, lot, product, ng, auditRoot, RecordImage, token);
+            await At(.72, machine.ControlPcId, "Unloader", "Side_Inspection", "End", "Result=OK");
+            var verdict = ng ? "FinalJudge=NG" : "FinalJudge=OK";
             await At(.82, machine.InspectionPcId, "Unloader", "Inspection_Judge", "Event", verdict);
             await At(.82, machine.ControlPcId, "Unloader", "Inspection_ResultReceived", "Event", verdict);
             await At(.9, machine.ControlPcId, "Unloader", "Magazine_Store", "Start");
-            await At(1, machine.ControlPcId, "Unloader", "Magazine_Store", "End", "Result=OK;" + verdict);
-            await At(1, machine.ControlPcId, "Unloader", "Product_Process", "End", "Result=OK;" + verdict);
+            await At(1, machine.ControlPcId, "Unloader", "Magazine_Store", "End", "Result=OK");
+            await At(1, machine.ControlPcId, "Unloader", "Product_Process", "End", verdict);
             Interlocked.Increment(ref completed);
             Console.WriteLine($"{DateTimeOffset.Now:HH:mm:ss} {machine.MachineId} {product} {(ng ? "NG" : "OK")} elapsed={clock.Elapsed.TotalSeconds:F2}s");
         }
     }
 
-    private async Task Images(SimulatedMachine machine, string kind, int count, string lot, string product, bool ng, string auditRoot, CancellationToken token)
+    private async Task Images(SimulatedMachine machine, string kind, int count, string lot, string product, bool ng, string auditRoot, Func<InspectionMetadata, Task> recordImage, CancellationToken token)
     {
         for (var i = 1; i <= count; i++)
         {
             token.ThrowIfCancellationRequested();
             var now = DateTimeOffset.Now;
+            var imageId = $"{product}_{kind}{i:D2}";
             var relative = Path.Combine(machine.MachineId, machine.InspectionPcId, "Image", now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), kind, options.ProductType,
-                $"{now:yyyyMMddHHmmssfff}_{kind}_{lot}_{product}_{i:D2}.bmp");
+                imageId + ".bmp");
             var path = Path.Combine(options.OutputRoot, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var partial = path + ".partial";
@@ -165,7 +167,27 @@ public sealed class Simulation(SimulatorOptions options)
                 files[path] = relative;
             }
             finally { if (File.Exists(partial)) File.Delete(partial); }
-            await Audit(auditRoot, new { occurred = now, machine.MachineId, pc = machine.InspectionPcId, lot, product, kind, position = i, ng = ng && i == 1, path }, token);
+            var bytes = new FileInfo(path).Length;
+            using var imageStream = File.OpenRead(path);
+            var hash = Convert.ToHexString(SHA256.HashData(imageStream));
+            var isNg = ng && i == 1;
+            var metadata = new InspectionMetadata(1, true, machine.MachineId, machine.InspectionPcId, machine.ControlPcId,
+                lot, options.Recipe, options.ProductType, product, imageId, kind, i, now,
+                isNg ? "NG" : "OK", isNg ? "synthetic-scratch" : "None", Path.GetFileName(path), options.ImageWidth,
+                options.ImageHeight, bytes, hash);
+            var metadataPath = Path.ChangeExtension(path, ".json");
+            var metadataPartial = metadataPath + ".partial";
+            try
+            {
+                await File.WriteAllTextAsync(metadataPartial, JsonSerializer.Serialize(metadata, Json), token);
+                token.ThrowIfCancellationRequested();
+                File.Move(metadataPartial, metadataPath, false);
+                files[metadataPath] = Path.ChangeExtension(relative, ".json");
+            }
+            finally { if (File.Exists(metadataPartial)) File.Delete(metadataPartial); }
+            await recordImage(metadata);
+            await Audit(auditRoot, new { occurred = now, machine.MachineId, pc = machine.InspectionPcId, lot, product,
+                imageId, kind, position = i, ng = isNg, path, metadataPath }, token);
         }
     }
 

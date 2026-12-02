@@ -115,6 +115,12 @@ jobs:
               if (($line -split "`t").Count -ne 11) { throw 'Log row requires eleven fields.' }
             }
           }
+          $images = @(Get-ChildItem (Join-Path $relocated 'runtime/simulator-source') -Filter '*.bmp' -Recurse)
+          foreach ($image in $images) {
+            $metadataPath = [IO.Path]::ChangeExtension($image.FullName, '.json')
+            $metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json
+            if ($metadata.imageFileName -ne $image.Name -or $metadata.imageId -ne $image.BaseName) { throw 'Image metadata match failed.' }
+          }
           Compress-Archive -Path $bundle -DestinationPath 'artifacts/DatasetHub-Simulator-Windows-x64.zip' -Force
       - uses: actions/upload-artifact@v4
         with:

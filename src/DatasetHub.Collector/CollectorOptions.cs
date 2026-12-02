@@ -88,4 +88,10 @@ public sealed class CollectionResult
     public int ImagesSkipped { get; set; }
     public int ImageFailed { get; set; }
     public int ImagesDeferred { get; set; }
+    public int MetadataFound { get; set; }
+    public int MetadataCopied { get; set; }
+    public int MetadataSkipped { get; set; }
+    public int MetadataDeferred { get; set; }
+    public int MetadataFailed { get; set; }
+    public long MetadataTransferredBytes { get; set; }
 }

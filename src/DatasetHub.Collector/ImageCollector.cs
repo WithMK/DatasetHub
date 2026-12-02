@@ -39,9 +39,10 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
                             {
                                 RejectLink(entry);
                                 if (Directory.Exists(entry)) { folders.Push(entry); continue; }
-                                if (!Extensions.Contains(Path.GetExtension(entry))) continue;
-                                result.ImagesFound++;
-                                await CopyAsync(machine, pc, entry, result, token);
+                                var metadata = IsMetadata(entry);
+                                if (!Extensions.Contains(Path.GetExtension(entry)) && !metadata) continue;
+                                if (metadata) result.MetadataFound++; else result.ImagesFound++;
+                                await CopyAsync(machine, pc, entry, result, metadata, token);
                             }
                             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                             { Failure(entry, e); }
@@ -60,13 +61,14 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
         void Failure(string path, Exception e)
         {
             result.Failed++;
-            result.ImageFailed++;
+            if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)) result.MetadataFailed++;
+            else result.ImageFailed++;
             history.ScanError(machine, pc.PcId, path, e.Message);
             progress?.Invoke(new CollectionProgress(machine, pc.PcId, path, "이미지 수집 실패: " + e.Message));
         }
     }
 
-    private async Task CopyAsync(string machine, SourcePc pc, string source, CollectionResult result, CancellationToken token)
+    private async Task CopyAsync(string machine, SourcePc pc, string source, CollectionResult result, bool metadata, CancellationToken token)
     {
         var relative = Path.GetRelativePath(pc.ImageSourceRoot, source);
         var key = "Image/" + relative.Replace('\\', '/');
@@ -81,20 +83,20 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
         if (observed is { status: "Collected" } saved && saved.size == info.Length && saved.modified == info.LastWriteTimeUtc &&
             File.Exists(target) && new FileInfo(target).Length == info.Length)
         {
-            result.ImagesSkipped++;
+            if (metadata) result.MetadataSkipped++; else result.ImagesSkipped++;
             return;
         }
         if (observed is not { status: "Pending" } pending || pending.size != info.Length ||
             pending.modified != info.LastWriteTimeUtc)
         {
             history.Record(machine, pc.PcId, key, "Pending", info.Length, sourceModifiedUtc: info.LastWriteTimeUtc);
-            result.ImagesDeferred++;
+            if (metadata) result.MetadataDeferred++; else result.ImagesDeferred++;
             progress?.Invoke(new CollectionProgress(machine, pc.PcId, relative, "이미지 안정화 대기 · 다음 확인에서 재검사"));
             return;
         }
         if (DateTime.UtcNow - pending.observed < TimeSpan.FromSeconds(options.ImageStableSeconds))
         {
-            result.ImagesDeferred++;
+            if (metadata) result.MetadataDeferred++; else result.ImagesDeferred++;
             return;
         }
         var temporary = target + ".partial";
@@ -121,9 +123,9 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
             token.ThrowIfCancellationRequested();
             File.Move(temporary, target, overwrite: true);
             history.Record(machine, pc.PcId, key, "Collected", size, copiedHash, sourceModifiedUtc: modified);
-            result.ImagesCopied++;
-            result.ImageTransferredBytes += size;
-            progress?.Invoke(new CollectionProgress(machine, pc.PcId, relative, "이미지 복사 완료 · " + target));
+            if (metadata) { result.MetadataCopied++; result.MetadataTransferredBytes += size; }
+            else { result.ImagesCopied++; result.ImageTransferredBytes += size; }
+            progress?.Invoke(new CollectionProgress(machine, pc.PcId, relative, (metadata ? "메타데이터 복사 완료 · " : "이미지 복사 완료 · ") + target));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -131,6 +133,20 @@ internal sealed class ImageCollector(CollectorOptions options, History history, 
             throw;
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    // Collect only same-stem JSON companions of supported images, never arbitrary JSON settings.
+    private static bool IsMetadata(string path)
+    {
+        if (!Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (var extension in Extensions)
+        {
+            var image = Path.ChangeExtension(path, extension);
+            if (!File.Exists(image)) continue;
+            RejectLink(image);
+            return true;
+        }
+        return false;
     }
 
     private async Task<string> HashAsync(string path, CancellationToken token)

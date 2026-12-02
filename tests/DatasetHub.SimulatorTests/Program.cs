@@ -44,6 +44,35 @@ try
     Check(records.All(r => r.Length == 11 && r[2] == "A" && r[4] == options.Recipe && r[6] == "Run") &&
         records.Count(r => r[8] == "Product_Process" && r[9] == "End" && r[10].Contains("FinalJudge=NG")) == 4,
         "SEM 2.0 eleven TAB fields, configured recipe/type and linked NG process completion");
+    var metadataFiles = result.Files.Where(f => f.SourcePath.EndsWith(".json")).ToArray();
+    var metadataRows = metadataFiles.Select(f => JsonSerializer.Deserialize<InspectionMetadata>(File.ReadAllText(f.SourcePath),
+        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!).ToArray();
+    Check(metadataRows.Length == 12 && metadataRows.Select(m => m.ImageId).Distinct().Count() == 12 &&
+        images.All(f => Path.GetFileName(f.SourcePath).Length <= 24), "short unique image names and one JSON per image");
+    foreach (var file in metadataFiles)
+    {
+        var m = JsonSerializer.Deserialize<InspectionMetadata>(File.ReadAllText(file.SourcePath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var image = Path.Combine(Path.GetDirectoryName(file.SourcePath)!, m.ImageFileName);
+        using var imageStream = File.OpenRead(image);
+        Check(m.SchemaVersion == 1 && m.Simulated && Path.GetFileNameWithoutExtension(file.SourcePath) == m.ImageId &&
+            Path.GetFileNameWithoutExtension(image) == m.ImageId && imageStream.Length == m.Bytes &&
+            Convert.ToHexString(SHA256.HashData(imageStream)) == m.Sha256, "JSON identifies sibling image and verifies content");
+        Check(records.Any(r => r[1] == m.MachineId && r[3] == m.LotId && r[4] == m.Recipe && r[5] == m.ProductId &&
+            r[8] == "Image_ResultReceived" && r[10] == $"ImageId={m.ImageId};Result={m.Result}"),
+            "metadata joins control standard log by MachineID/LOT/ProductID/ImageID and result");
+    }
+    Check(records.All(r => r[10].Length <= 80 && !r[10].Contains("ExecId=") && !r[10].Contains("Simulated=")),
+        "standard log Data remains compact");
+    var visionRows = logs.Where(l => l.DestinationRelativePath.Contains(Path.DirectorySeparatorChar + "VISION" + Path.DirectorySeparatorChar))
+        .SelectMany(l => File.ReadLines(l.SourcePath).Skip(2)).Select(l => l.Split('\t')).ToArray();
+    Check(visionRows.All(r => r[9] == "Event" && r[8] is "Image_Result" or "Inspection_Judge"),
+        "inspection PC log contains image references and results instead of motion events");
+    foreach (var group in metadataRows.GroupBy(m => (m.MachineId, m.LotId, m.ProductId)))
+    {
+        var verdict = group.Any(m => m.Result == "NG") ? "NG" : "OK";
+        Check(records.Any(r => r[1] == group.Key.MachineId && r[3] == group.Key.LotId && r[5] == group.Key.ProductId &&
+            r[8] == "Product_Process" && r[9] == "End" && r[10].Contains("FinalJudge=" + verdict)), "product verdict agrees with image metadata");
+    }
     var moments = new[] { new DateTimeOffset(2026, 12, 2, 22, 59, 59, TimeSpan.Zero),
         new DateTimeOffset(2026, 12, 2, 23, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero) };
     foreach (var moment in moments)
@@ -75,10 +104,12 @@ try
         new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     collectorOptions.ImageStableSeconds = 0;
     collectorOptions.Validate(auditDirectory);
+    var ignoredJson = Path.Combine(Path.GetDirectoryName(images[0].SourcePath)!, "settings.json");
+    await File.WriteAllTextAsync(ignoredJson, "{}");
     var first = await new Collector(collectorOptions).RunAllAsync();
     var second = await new Collector(collectorOptions).RunAllAsync();
-    Check(first.Failed == 0 && first.ImageFailed == 0 && first.ImagesDeferred == 12 && second.ImagesCopied == 12,
-        "generated settings and data work with unchanged Collector stability policy");
+    Check(first.Failed == 0 && first.ImageFailed == 0 && first.ImagesDeferred == 12 && second.ImagesCopied == 12 && first.MetadataDeferred == 12 && second.MetadataCopied == 12 && second.MetadataFailed == 0,
+        "image and JSON companions use the existing two-observation stability policy");
     foreach (var file in result.Files)
     {
         var mirror = Path.Combine(collectorOptions.DataRoot, file.DestinationRelativePath);
@@ -86,8 +117,9 @@ try
         Check(Convert.ToHexString(SHA256.HashData(stream)) == file.Sha256, "collected source matches manifest SHA-256");
     }
     var third = await new Collector(collectorOptions).RunAllAsync();
-    Check(third.Collected == 0 && third.ImagesCopied == 0 && third.ImagesSkipped == 12 && third.Failed == 0,
+    Check(third.Collected == 0 && third.ImagesCopied == 0 && third.ImagesSkipped == 12 && third.MetadataSkipped == 12 && third.MetadataCopied == 0 && third.Failed == 0,
         "repeat collection skips identical logs and images");
+    Check(!Directory.EnumerateFiles(collectorOptions.DataRoot, "settings.json", SearchOption.AllDirectories).Any(), "unrelated JSON without an image sibling is not collected");
     var testShare = Environment.GetEnvironmentVariable("DATASETHUB_SIM_TEST_SHARE");
     if (!string.IsNullOrEmpty(testShare))
     {
@@ -105,7 +137,7 @@ try
         remote.Validate(root);
         await new Collector(remote).RunAllAsync();
         var remoteResult = await new Collector(remote).RunAllAsync();
-        Check(remoteResult.ImagesCopied == 12 && remoteResult.Failed == 0 && remoteResult.ImageFailed == 0,
+        Check(remoteResult.ImagesCopied == 12 && remoteResult.MetadataCopied == 12 && remoteResult.Failed == 0 && remoteResult.ImageFailed == 0,
             "Hub reads generated standard logs/images over an actual UNC share");
         foreach (var file in result.Files)
         {
@@ -113,6 +145,13 @@ try
             Check(Convert.ToHexString(SHA256.HashData(stream)) == file.Sha256, "UNC copy matches simulator manifest");
         }
     }
+    var changedMetadata = metadataFiles[0].SourcePath;
+    await File.AppendAllTextAsync(changedMetadata, "\n ");
+    var metadataChange = await new Collector(collectorOptions).RunAllAsync();
+    var metadataRetry = await new Collector(collectorOptions).RunAllAsync();
+    Check(metadataChange.MetadataDeferred == 1 && metadataRetry.MetadataCopied == 1 && metadataRetry.ImagesCopied == 0 &&
+        File.ReadAllText(changedMetadata) == File.ReadAllText(Path.Combine(collectorOptions.DataRoot, metadataFiles[0].DestinationRelativePath)),
+        "changed JSON is stabilized and retried independently without recopying images");
     options.Cycles = 1;
     var restarted = await new Simulation(options).RunAsync();
     Check(restarted.RunId != result.RunId && restarted.Files.Where(f => f.SourcePath.EndsWith(".bmp")).All(f => !images.Any(old => old.SourcePath == f.SourcePath)),

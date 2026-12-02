@@ -1,6 +1,6 @@
 # DatasetHub
 
-설비 PC의 표준 `.log`와 검사 이미지를 중앙 PC로 가져와 복사 이력을 SQLite에 기록하는 Windows 시험용 프로그램입니다. 현재는 **파일 수집 단계**이며 이미지 내용 분석·JSON 수집과 Dataset 생성은 아직 구현 전입니다. 개발 내용은 [PR #1](https://github.com/WithMK/DatasetHub/pull/1)의 `feat/log-collector-prototype` 브랜치에 있습니다. `main` 브랜치에는 아직 이 실행 프로그램이 없습니다.
+설비 PC의 표준 `.log`와 검사 이미지를 중앙 PC로 가져와 복사 이력을 SQLite에 기록하는 Windows 시험용 프로그램입니다. 현재는 **파일 수집 단계**이며 이미지 내용 분석과 Dataset 생성은 아직 구현 전입니다. 이미지와 같은 이름의 JSON 메타데이터는 함께 수집합니다. 개발 내용은 [PR #1](https://github.com/WithMK/DatasetHub/pull/1)의 `feat/log-collector-prototype` 브랜치에 있습니다. `main` 브랜치에는 아직 이 실행 프로그램이 없습니다.
 
 ## EXE를 바로 실행하기
 
@@ -16,7 +16,7 @@ Visual Studio 2026으로 빌드할 경우:
 
 ## 실시간 로그·이미지 생성기 (초안)
 
-별도 프로그램 `DatasetHub.Simulator`로 실제 시간에 맞춰 SEM_LOG 2.0 표준로그(TAB 11컬럼, 날짜 폴더/시간별 `_Trimming.log`)와 CSI/Side BMP 이미지를 생성할 수 있습니다. **다른 테스트 PC로 옮길 때는 `Build-Simulator.bat`를 실행하고 `artifacts/DatasetHub-Simulator-Windows-x64` 폴더 전체를 복사하세요. .NET 설치 없이 실행하는 독립 배포본입니다.** `Start-Simulator.bat --fast --cycles 2`로 약 12초 시험을 시작하세요. 기본 설정은 `config/simulator.example.json`이며 출력 폴더는 `runtime/simulator-source`입니다. 같은 PC에서는 생성된 `collector.json`을 사용할 수 있고, **다른 PC의 Hub에서는 생성 폴더를 공유한 UNC 경로**를 설비 관리에 등록해 수집합니다. 자세한 설정·경로·검증 방법은 [생성기 설명서](docs/SIMULATOR.md)를 참고하세요.
+별도 프로그램 `DatasetHub.Simulator`로 실제 시간에 맞춰 SEM_LOG 2.0 표준로그(TAB 11컬럼, 날짜 폴더/시간별 `_Trimming.log`)와 짧은 이름의 CSI/Side BMP·이미지별 JSON 메타데이터를 생성합니다. ProductID·ImageID로 표준로그와 연결할 수 있습니다. **다른 테스트 PC로 옮길 때는 `Build-Simulator.bat`를 실행하고 `artifacts/DatasetHub-Simulator-Windows-x64` 폴더 전체를 복사하세요. .NET 설치 없이 실행하는 독립 배포본입니다.** `Start-Simulator.bat --fast --cycles 2`로 약 12초 시험을 시작하세요. 기본 설정은 `config/simulator.example.json`이며 출력 폴더는 `runtime/simulator-source`입니다. 같은 PC에서는 생성된 `collector.json`을 사용할 수 있고, **다른 PC의 Hub에서는 생성 폴더를 공유한 UNC 경로**를 설비 관리에 등록해 수집합니다. 자세한 설정·경로·검증 방법은 [생성기 설명서](docs/SIMULATOR.md)를 참고하세요.
 
 ## 모의 로그로 첫 수집 확인
 
