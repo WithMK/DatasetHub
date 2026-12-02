@@ -1,6 +1,8 @@
 {
   "outputRoot": "../runtime/simulator-source",
   "productType": "10B224",
+  "recipe": "10B224_R01",
+  "logType": "A",
   "cycleSeconds": 90,
   "timingJitter": 0.08,
   "ngProbability": 0.1,

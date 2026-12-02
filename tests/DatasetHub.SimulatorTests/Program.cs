@@ -4,7 +4,8 @@ using System.Text.Json;
 using DatasetHub;
 using DatasetHub.Simulator;
 
-var root = Path.Combine(Path.GetTempPath(), "DatasetHub-Simulator-" + Guid.NewGuid().ToString("N"));
+var testBase = Environment.GetEnvironmentVariable("DATASETHUB_SIM_TEST_LOCAL") ?? Path.GetTempPath();
+var root = Path.Combine(testBase, "DatasetHub-Simulator-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 void Check(bool condition, string name)
 {
@@ -36,8 +37,31 @@ try
     }
     var logs = result.Files.Where(f => f.SourcePath.EndsWith(".log")).ToArray();
     var lines = logs.SelectMany(f => File.ReadAllLines(f.SourcePath)).ToArray();
-    Check(lines.Count(l => l.StartsWith("DATASETHUB_SIMULATOR_LOG=")) == logs.Length &&
-        lines.Count(l => l.Contains("|ProductDischarged|NG")) == 4, "hourly append header once and NG result linked to products");
+    Check(logs.All(f => Path.GetFileName(f.SourcePath).EndsWith("_Trimming.log")) &&
+        lines.Count(l => l == StandardLog.Version) == logs.Length && lines.Count(l => l == StandardLog.Columns) == logs.Length,
+        "Trimming hourly filenames and exactly one version/column header per file");
+    var records = lines.Where(l => l != StandardLog.Version && l != StandardLog.Columns).Select(l => l.Split('\t')).ToArray();
+    Check(records.All(r => r.Length == 11 && r[2] == "A" && r[4] == options.Recipe && r[6] == "Run") &&
+        records.Count(r => r[8] == "Product_Process" && r[9] == "End" && r[10].Contains("FinalJudge=NG")) == 4,
+        "SEM 2.0 eleven TAB fields, configured recipe/type and linked NG process completion");
+    var moments = new[] { new DateTimeOffset(2026, 12, 2, 22, 59, 59, TimeSpan.Zero),
+        new DateTimeOffset(2026, 12, 2, 23, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero) };
+    foreach (var moment in moments)
+    {
+        var path = Path.Combine(root, "rollover", StandardLog.RelativePath("TRIM001", "CTRL", moment));
+        for (var n = 0; n < 2; n++)
+            await StandardLog.AppendAsync(path, moment, "TRIM001", "A", "LOT", "R01", "P01", "-", "AutoRunStop", "Start", "");
+        var hourLines = File.ReadAllLines(path);
+        Check(hourLines.Length == 4 && hourLines[0] == StandardLog.Version && hourLines[1] == StandardLog.Columns &&
+            hourLines.Skip(2).All(l => l.Split('\t').Length == 11 && l.EndsWith("\t-")), "hour/day rollover and missing Data preserves eleven fields");
+    }
+    Check(StandardLog.RelativePath("TRIM001", "CTRL", moments[2]).EndsWith(Path.Combine("20261203", "2026120300_Trimming.log")), "midnight uses new date folder");
+    var incompatible = Path.Combine(root, "rollover", "old.log");
+    await File.WriteAllTextAsync(incompatible, "DATASETHUB_SIMULATOR_LOG=1\nold-data\n");
+    var oldRefused = false;
+    try { await StandardLog.AppendAsync(incompatible, moments[0], "M", "A", "L", "R", "P", "-", "Op", "Event", "-"); }
+    catch (IOException) { oldRefused = true; }
+    Check(oldRefused && File.ReadAllText(incompatible).EndsWith("old-data\n"), "old incompatible log is preserved without mixing formats");
     var auditDirectory = Path.GetDirectoryName(result.CollectorConfigPath)!;
     var entries = File.ReadLines(Path.Combine(auditDirectory, "events.jsonl")).Select(l => JsonDocument.Parse(l)).ToArray();
     foreach (var entry in entries)
@@ -64,6 +88,31 @@ try
     var third = await new Collector(collectorOptions).RunAllAsync();
     Check(third.Collected == 0 && third.ImagesCopied == 0 && third.ImagesSkipped == 12 && third.Failed == 0,
         "repeat collection skips identical logs and images");
+    var testShare = Environment.GetEnvironmentVariable("DATASETHUB_SIM_TEST_SHARE");
+    if (!string.IsNullOrEmpty(testShare))
+    {
+        var remote = JsonSerializer.Deserialize<CollectorOptions>(await File.ReadAllTextAsync(result.CollectorConfigPath),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        remote.DestinationRoot = Path.Combine(root, "unc-collected");
+        remote.DatabasePath = Path.Combine(root, "unc-history.db");
+        remote.ImageStableSeconds = 0;
+        foreach (var machine in remote.Equipments)
+            foreach (var pc in machine.Pcs)
+            {
+                if (!string.IsNullOrEmpty(pc.SourceRoot)) pc.SourceRoot = Path.Combine(testShare, Path.GetRelativePath(testBase, pc.SourceRoot));
+                if (!string.IsNullOrEmpty(pc.ImageSourceRoot)) pc.ImageSourceRoot = Path.Combine(testShare, Path.GetRelativePath(testBase, pc.ImageSourceRoot));
+            }
+        remote.Validate(root);
+        await new Collector(remote).RunAllAsync();
+        var remoteResult = await new Collector(remote).RunAllAsync();
+        Check(remoteResult.ImagesCopied == 12 && remoteResult.Failed == 0 && remoteResult.ImageFailed == 0,
+            "Hub reads generated standard logs/images over an actual UNC share");
+        foreach (var file in result.Files)
+        {
+            using var stream = File.OpenRead(Path.Combine(remote.DataRoot, file.DestinationRelativePath));
+            Check(Convert.ToHexString(SHA256.HashData(stream)) == file.Sha256, "UNC copy matches simulator manifest");
+        }
+    }
     options.Cycles = 1;
     var restarted = await new Simulation(options).RunAsync();
     Check(restarted.RunId != result.RunId && restarted.Files.Where(f => f.SourcePath.EndsWith(".bmp")).All(f => !images.Any(old => old.SourcePath == f.SourcePath)),

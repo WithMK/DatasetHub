@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace DatasetHub.Simulator;
@@ -14,7 +13,6 @@ public sealed record SimulationResult(string RunId, string State, int CompletedP
 public sealed class Simulation(SimulatorOptions options)
 {
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-    private const string Header = "DATASETHUB_SIMULATOR_LOG=1";
     private readonly SemaphoreSlim auditGate = new(1, 1);
     private readonly ConcurrentDictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
     private int completed;
@@ -92,45 +90,57 @@ public sealed class Simulation(SimulatorOptions options)
     private async Task GenerateMachine(SimulatedMachine machine, int index, string run, string auditRoot, CancellationToken token)
     {
         var random = new Random(unchecked(options.Seed + index * 7919));
-        var lot = "LOT_" + run;
+        var lot = "LOT_" + machine.MachineId + "_" + run;
         for (var cycle = 1; options.Cycles == 0 || cycle <= options.Cycles; cycle++)
         {
             token.ThrowIfCancellationRequested();
-            var product = $"P_{run}_{cycle:D6}";
+            var product = $"P_{machine.MachineId}_{run}_{cycle:D6}";
             var duration = options.CycleSeconds * (1 + (random.NextDouble() * 2 - 1) * options.TimingJitter);
             var ng = random.NextDouble() < options.NgProbability;
             var clock = Stopwatch.StartNew();
-            async Task At(double fraction, string pc, string name, string detail)
+            var starts = new Dictionary<(string Pc, string Operation), (string Id, DateTimeOffset Time)>();
+            async Task At(double fraction, string pc, string scope, string name, string status, string detail = "")
             {
                 var remaining = TimeSpan.FromSeconds(duration * fraction) - clock.Elapsed;
                 if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
                 var occurred = DateTimeOffset.Now;
-                await Task.Delay(random.Next(options.MaxWriteDelayMs + 1), token);
-                var relative = Path.Combine(machine.MachineId, pc, "Log", occurred.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
-                    occurred.ToString("yyyyMMddHH", CultureInfo.InvariantCulture) + "_" + machine.MachineId + ".log");
-                var path = Path.Combine(options.OutputRoot, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (!File.Exists(path)) await File.WriteAllTextAsync(path, Header + "\n", new UTF8Encoding(false), token);
-                else
+                if (status == "Start")
                 {
-                    using var reader = new StreamReader(path);
-                    if (await reader.ReadLineAsync(token) != Header) throw new IOException("Refusing to append to a non-simulator log: " + path);
+                    var id = $"{product}_{name}";
+                    starts[(pc, name)] = (id, occurred);
+                    detail = $"ExecId={id};" + detail;
                 }
-                var line = $"{occurred:yyyy-MM-dd HH:mm:ss.fff zzz}|{machine.MachineId}|{pc}|{options.ProductType}|{lot}|{product}|{name}|{detail}\n";
-                await File.AppendAllTextAsync(path, line, new UTF8Encoding(false), token);
+                else if (status == "End" && starts.TryGetValue((pc, name), out var start))
+                    detail = $"ExecId={start.Id};DurationMs={(long)(occurred - start.Time).TotalMilliseconds};" + detail;
+                detail = "Simulated=true;" + detail.TrimEnd(';');
+                await Task.Delay(random.Next(options.MaxWriteDelayMs + 1), token);
+                var relative = StandardLog.RelativePath(machine.MachineId, pc, occurred);
+                var path = Path.Combine(options.OutputRoot, relative);
+                await StandardLog.AppendAsync(path, occurred, machine.MachineId, options.LogType, lot, options.Recipe,
+                    product, scope, name, status, detail, token);
                 files[path] = relative;
-                await Audit(auditRoot, new { occurred, written = DateTimeOffset.Now, machine.MachineId, pc, lot, product, name, detail, path }, token);
+                await Audit(auditRoot, new { occurred, written = DateTimeOffset.Now, machine.MachineId, pc, lot, product, name, status, detail, path }, token);
             }
-            await At(0, machine.ControlPcId, "ProductLoaded", "SIMULATED");
-            await At(.08, machine.ControlPcId, "PreheatStart", "");
-            await At(.28, machine.ControlPcId, "PreheatEnd", "temperature=" + (175 + random.NextDouble() * 10).ToString("F1", CultureInfo.InvariantCulture));
-            await At(.38, machine.InspectionPcId, "CsiCapture", $"count={options.CsiImages}");
+            await At(0, machine.ControlPcId, "Loader", "Product_Process", "Start", "InputForm=FullBar");
+            await At(0, machine.ControlPcId, "Loader", "Product_InputPick", "Start");
+            await At(.05, machine.ControlPcId, "Loader", "Product_InputPick", "End", "Result=OK");
+            await At(.08, machine.ControlPcId, "Loader", "PreHeating", "Start", "SetTemp_C=180.0");
+            await At(.28, machine.ControlPcId, "Loader", "PreHeating", "End",
+                "Result=OK;ActualTemp_C=" + (175 + random.NextDouble() * 10).ToString("F1", CultureInfo.InvariantCulture));
+            await At(.38, machine.InspectionPcId, "Table", "CSI_Inspection", "Start", $"ExpectedPoints={options.CsiImages}");
             await Images(machine, "CSI", options.CsiImages, lot, product, ng, auditRoot, token);
-            await At(.56, machine.ControlPcId, "TrimmingComplete", "");
-            await At(.72, machine.InspectionPcId, "SideCapture", $"count={options.SideImages}");
+            await At(.38, machine.InspectionPcId, "Table", "CSI_Inspection", "End", $"Result=OK;CompletedPoints={options.CsiImages}");
+            await At(.42, machine.ControlPcId, "Table", "Blade_Cutting", "Start");
+            await At(.56, machine.ControlPcId, "Table", "Blade_Cutting", "End", "Result=OK");
+            await At(.72, machine.InspectionPcId, "Unloader", "Side_Inspection", "Start", $"ExpectedPoints={options.SideImages}");
             await Images(machine, "Side", options.SideImages, lot, product, ng, auditRoot, token);
-            await At(.82, machine.InspectionPcId, "InspectionResult", ng ? "NG;defect=synthetic-scratch" : "OK");
-            await At(1, machine.ControlPcId, "ProductDischarged", ng ? "NG" : "OK");
+            await At(.72, machine.InspectionPcId, "Unloader", "Side_Inspection", "End", $"Result=OK;CompletedPoints={options.SideImages}");
+            var verdict = ng ? "FinalJudge=NG;DefectType=synthetic-scratch" : "FinalJudge=OK;DefectType=None";
+            await At(.82, machine.InspectionPcId, "Unloader", "Inspection_Judge", "Event", verdict);
+            await At(.82, machine.ControlPcId, "Unloader", "Inspection_ResultReceived", "Event", verdict);
+            await At(.9, machine.ControlPcId, "Unloader", "Magazine_Store", "Start");
+            await At(1, machine.ControlPcId, "Unloader", "Magazine_Store", "End", "Result=OK;" + verdict);
+            await At(1, machine.ControlPcId, "Unloader", "Product_Process", "End", "Result=OK;" + verdict);
             Interlocked.Increment(ref completed);
             Console.WriteLine($"{DateTimeOffset.Now:HH:mm:ss} {machine.MachineId} {product} {(ng ? "NG" : "OK")} elapsed={clock.Elapsed.TotalSeconds:F2}s");
         }

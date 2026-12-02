@@ -6,6 +6,8 @@ public sealed class SimulatorOptions
 {
     public string OutputRoot { get; set; } = "../runtime/simulator-source";
     public string ProductType { get; set; } = "10B224";
+    public string Recipe { get; set; } = "10B224_R01";
+    public string LogType { get; set; } = "A";
     public double CycleSeconds { get; set; } = 90;
     public double TimingJitter { get; set; } = 0.08;
     public double NgProbability { get; set; } = 0.1;
@@ -28,6 +30,8 @@ public sealed class SimulatorOptions
             if (ancestor.Exists && (ancestor.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new ArgumentException("outputRoot must not pass through a symbolic link or junction.");
         CheckId(ProductType);
+        CheckId(Recipe);
+        CheckId(LogType);
         if (!double.IsFinite(CycleSeconds) || CycleSeconds < 0.1 || CycleSeconds > 86400 ||
             !double.IsFinite(TimingJitter) || TimingJitter < 0 || TimingJitter > 0.5 ||
             !double.IsFinite(NgProbability) || NgProbability < 0 || NgProbability > 1 ||
