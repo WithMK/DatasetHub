@@ -118,8 +118,13 @@ jobs:
           $images = @(Get-ChildItem (Join-Path $relocated 'runtime/simulator-source') -Filter '*.bmp' -Recurse)
           foreach ($image in $images) {
             $metadataPath = [IO.Path]::ChangeExtension($image.FullName, '.json')
-            $metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json
-            $expectedBase = ([datetimeoffset]::Parse($metadata.capturedAt).ToString('yyyyMMddHHmmssfff')) + '_' + $metadata.imageId + '_' + $metadata.result
+            $metadataText = Get-Content $metadataPath -Raw
+            $metadata = $metadataText | ConvertFrom-Json
+            # PowerShell may auto-convert ISO dates; retain the original offset and fractional seconds.
+            $document = [System.Text.Json.JsonDocument]::Parse($metadataText)
+            try { $capturedAt = $document.RootElement.GetProperty('capturedAt').GetString() }
+            finally { $document.Dispose() }
+            $expectedBase = ([datetimeoffset]::Parse($capturedAt, [Globalization.CultureInfo]::InvariantCulture).ToString('yyyyMMddHHmmssfff', [Globalization.CultureInfo]::InvariantCulture)) + '_' + $metadata.imageId + '_' + $metadata.result
             if ($metadata.imageFileName -ne $image.Name -or $expectedBase -ne $image.BaseName -or $metadata.schemaVersion -ne 2) { throw 'Image metadata match failed.' }
           }
           $sideImages = @($images | Where-Object { $_.Name -match '_Side_' })
