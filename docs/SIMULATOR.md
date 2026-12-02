@@ -43,7 +43,7 @@ PowerShell로 빌드하려면:
 .\Start-Simulator.bat --fast --cycles 2
 ```
 
-약 6초 주기 × 2제품, 제품당 CSI/Side 각각 1장입니다. 연속 시험:
+약 6초 주기 × 2제품입니다. 기본 설정에서는 제품당 CSI 4장, Side 8~20장을 생성하며 빠른 모드도 촬영 규칙과 장수를 유지합니다. 연속 시험:
 
 ```powershell
 .\Start-Simulator.bat --cycles 0
