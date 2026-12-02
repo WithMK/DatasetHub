@@ -14,6 +14,20 @@ void Check(bool condition, string name)
 }
 try
 {
+    var allOk = SideInspectionPlan.Create((_, _) => false);
+    Check(allOk.Count == 8 && allOk.All(p => p.InspectionPass == 1) &&
+        allOk.GroupBy(p => p.SideNo).All(g => g.Select(p => p.PointNo).SequenceEqual(new[] { 1, 5 })),
+        "all four sides pass at 1/5: exactly eight images, no extra points");
+    foreach (var failingPoint in new[] { 1, 5 })
+    {
+        var oneFailed = SideInspectionPlan.Create((side, point) => side == 2 && point == failingPoint);
+        Check(oneFailed.Count == 11 && oneFailed.Where(p => p.SideNo == 2).Select(p => p.PointNo).SequenceEqual(new[] { 1, 5, 2, 3, 4 }) &&
+            oneFailed.Where(p => p.SideNo != 2).All(p => p.InspectionPass == 1), "either endpoint failing triggers all 2/3/4 on that side only");
+    }
+    var allFailed = SideInspectionPlan.Create((_, _) => true);
+    Check(allFailed.Count == 20 && allFailed.GroupBy(p => p.SideNo).All(g => g.Select(p => p.PointNo).SequenceEqual(new[] { 1, 5, 2, 3, 4 })) &&
+        allFailed.Where(p => p.PointNo is 2 or 3 or 4).All(p => p.InspectionPass == 2),
+        "all sides failing gives twenty images: additional NG never stops remaining 2/3/4");
     var options = new SimulatorOptions
     {
         OutputRoot = Path.Combine(root, "source"), CycleSeconds = .25, TimingJitter = 0, MaxWriteDelayMs = 0,
@@ -26,7 +40,8 @@ try
     Check(result.State == "Completed" && result.CompletedProducts == 4 && elapsed.Elapsed.TotalSeconds >= .45,
         "two machines generate two real-time cycles each");
     var images = result.Files.Where(f => f.SourcePath.EndsWith(".bmp")).ToArray();
-    Check(images.Length == 12 && !Directory.Exists(Path.Combine(options.OutputRoot, "TRIM001", "CTRL", "Image")),
+    var imageCount = images.Length;
+    Check(imageCount >= 4 * (2 + 8) && imageCount <= 4 * (2 + 20) && !Directory.Exists(Path.Combine(options.OutputRoot, "TRIM001", "CTRL", "Image")),
         "CSI/Side counts and control PC log-only topology");
     foreach (var image in images)
     {
@@ -47,20 +62,37 @@ try
     var metadataFiles = result.Files.Where(f => f.SourcePath.EndsWith(".json")).ToArray();
     var metadataRows = metadataFiles.Select(f => JsonSerializer.Deserialize<InspectionMetadata>(File.ReadAllText(f.SourcePath),
         new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!).ToArray();
-    Check(metadataRows.Length == 12 && metadataRows.Select(m => m.ImageId).Distinct().Count() == 12 &&
-        images.All(f => Path.GetFileName(f.SourcePath).Length <= 24), "short unique image names and one JSON per image");
+    Check(metadataRows.Length == imageCount && metadataRows.Select(m => m.ImageId).Distinct().Count() == imageCount &&
+        images.All(f => Path.GetFileName(f.SourcePath).Length <= 60), "bounded unique timestamped image names and one JSON per image");
     foreach (var file in metadataFiles)
     {
         var m = JsonSerializer.Deserialize<InspectionMetadata>(File.ReadAllText(file.SourcePath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var image = Path.Combine(Path.GetDirectoryName(file.SourcePath)!, m.ImageFileName);
         using var imageStream = File.OpenRead(image);
-        Check(m.SchemaVersion == 1 && m.Simulated && Path.GetFileNameWithoutExtension(file.SourcePath) == m.ImageId &&
-            Path.GetFileNameWithoutExtension(image) == m.ImageId && imageStream.Length == m.Bytes &&
+        var expectedName = m.CapturedAt.ToString("yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture) + "_" + m.ImageId + "_" + m.Result;
+        Check(m.SchemaVersion == 2 && m.Simulated && Path.GetFileNameWithoutExtension(file.SourcePath) == expectedName &&
+            Path.GetFileNameWithoutExtension(image) == expectedName && imageStream.Length == m.Bytes &&
             Convert.ToHexString(SHA256.HashData(imageStream)) == m.Sha256, "JSON identifies sibling image and verifies content");
         Check(records.Any(r => r[1] == m.MachineId && r[3] == m.LotId && r[4] == m.Recipe && r[5] == m.ProductId &&
             r[8] == "Image_ResultReceived" && r[10] == $"ImageId={m.ImageId};Result={m.Result}"),
             "metadata joins control standard log by MachineID/LOT/ProductID/ImageID and result");
     }
+    foreach (var productGroup in metadataRows.Where(m => m.InspectionType == "Side").GroupBy(m => (m.MachineId, m.ProductId)))
+    {
+        Check(productGroup.Select(m => m.SideNo).Distinct().OrderBy(x => x).SequenceEqual(new int?[] { 1, 2, 3, 4 }), "side metadata covers all four faces");
+        foreach (var side in productGroup.GroupBy(m => m.SideNo))
+        {
+            var ordered = side.OrderBy(m => m.CapturedAt).ThenBy(m => m.InspectionPass).ThenBy(m => m.PointNo == 5 ? 1 : m.PointNo).ToArray();
+            var initial = ordered.Where(m => m.InspectionPass == 1).ToArray();
+            var retry = ordered.Where(m => m.InspectionPass == 2).ToArray();
+            var needsRetry = initial.Any(m => m.Result == "NG");
+            Check(initial.Select(m => m.PointNo).OrderBy(x => x).SequenceEqual(new[] { 1, 5 }) &&
+                retry.Select(m => m.PointNo).OrderBy(x => x).SequenceEqual(needsRetry ? new[] { 2, 3, 4 } : Array.Empty<int>()) &&
+                (!needsRetry || retry.Min(m => m.CapturedAt) >= initial.Max(m => m.CapturedAt)),
+                "generated side image sequence and inspectionPass follow actual 1/5 -> 2/3/4 rule");
+        }
+    }
+    Check(metadataRows.Where(m => m.InspectionType == "CSI").All(m => m.SideNo is null && m.InspectionPass == 1), "CSI metadata has no side number");
     Check(records.All(r => r[10].Length <= 80 && !r[10].Contains("ExecId=") && !r[10].Contains("Simulated=")),
         "standard log Data remains compact");
     var visionRows = logs.Where(l => l.DestinationRelativePath.Contains(Path.DirectorySeparatorChar + "VISION" + Path.DirectorySeparatorChar))
@@ -108,7 +140,7 @@ try
     await File.WriteAllTextAsync(ignoredJson, "{}");
     var first = await new Collector(collectorOptions).RunAllAsync();
     var second = await new Collector(collectorOptions).RunAllAsync();
-    Check(first.Failed == 0 && first.ImageFailed == 0 && first.ImagesDeferred == 12 && second.ImagesCopied == 12 && first.MetadataDeferred == 12 && second.MetadataCopied == 12 && second.MetadataFailed == 0,
+    Check(first.Failed == 0 && first.ImageFailed == 0 && first.ImagesDeferred == imageCount && second.ImagesCopied == imageCount && first.MetadataDeferred == imageCount && second.MetadataCopied == imageCount && second.MetadataFailed == 0,
         "image and JSON companions use the existing two-observation stability policy");
     foreach (var file in result.Files)
     {
@@ -117,7 +149,7 @@ try
         Check(Convert.ToHexString(SHA256.HashData(stream)) == file.Sha256, "collected source matches manifest SHA-256");
     }
     var third = await new Collector(collectorOptions).RunAllAsync();
-    Check(third.Collected == 0 && third.ImagesCopied == 0 && third.ImagesSkipped == 12 && third.MetadataSkipped == 12 && third.MetadataCopied == 0 && third.Failed == 0,
+    Check(third.Collected == 0 && third.ImagesCopied == 0 && third.ImagesSkipped == imageCount && third.MetadataSkipped == imageCount && third.MetadataCopied == 0 && third.Failed == 0,
         "repeat collection skips identical logs and images");
     Check(!Directory.EnumerateFiles(collectorOptions.DataRoot, "settings.json", SearchOption.AllDirectories).Any(), "unrelated JSON without an image sibling is not collected");
     var testShare = Environment.GetEnvironmentVariable("DATASETHUB_SIM_TEST_SHARE");
@@ -137,7 +169,7 @@ try
         remote.Validate(root);
         await new Collector(remote).RunAllAsync();
         var remoteResult = await new Collector(remote).RunAllAsync();
-        Check(remoteResult.ImagesCopied == 12 && remoteResult.MetadataCopied == 12 && remoteResult.Failed == 0 && remoteResult.ImageFailed == 0,
+        Check(remoteResult.ImagesCopied == imageCount && remoteResult.MetadataCopied == imageCount && remoteResult.Failed == 0 && remoteResult.ImageFailed == 0,
             "Hub reads generated standard logs/images over an actual UNC share");
         foreach (var file in result.Files)
         {
@@ -153,9 +185,16 @@ try
         File.ReadAllText(changedMetadata) == File.ReadAllText(Path.Combine(collectorOptions.DataRoot, metadataFiles[0].DestinationRelativePath)),
         "changed JSON is stabilized and retried independently without recopying images");
     options.Cycles = 1;
+    options.NgProbability = 0;
     var restarted = await new Simulation(options).RunAsync();
     Check(restarted.RunId != result.RunId && restarted.Files.Where(f => f.SourcePath.EndsWith(".bmp")).All(f => !images.Any(old => old.SourcePath == f.SourcePath)),
         "restart uses unique run/product names without overwriting prior images");
+    var restartedMetadata = restarted.Files.Where(f => f.SourcePath.EndsWith(".json")).Select(f =>
+        JsonSerializer.Deserialize<InspectionMetadata>(File.ReadAllText(f.SourcePath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!).ToArray();
+    Check(restartedMetadata.Where(m => m.InspectionType == "Side").Count() == 16 &&
+        restartedMetadata.All(m => m.Result == "OK" && m.InspectionPass == 1) &&
+        !restartedMetadata.Select(m => m.ProductId).Intersect(metadataRows.Select(m => m.ProductId)).Any(),
+        "successful restart retains eight Side images/product and advances persisted product numbers");
     options.Cycles = 0;
     options.CycleSeconds = 10;
     using var stop = new CancellationTokenSource();

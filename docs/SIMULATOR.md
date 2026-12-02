@@ -62,10 +62,10 @@ Ctrl+C로 정상 종료합니다. 배치파일은 종료 후 창을 유지하기
 ```text
 <outputRoot>/TRIM001/CTRL/Log/20261202/2026120210_Trimming.log
 <outputRoot>/TRIM001/VISION/Log/20261202/2026120210_Trimming.log
-<outputRoot>/TRIM001/VISION/Image/20261202/CSI/10B224/P000001_CSI01.bmp
-<outputRoot>/TRIM001/VISION/Image/20261202/CSI/10B224/P000001_CSI01.json
-<outputRoot>/TRIM001/VISION/Image/20261202/Side/10B224/P000001_Side01.bmp
-<outputRoot>/TRIM001/VISION/Image/20261202/Side/10B224/P000001_Side01.json
+<outputRoot>/TRIM001/VISION/Image/20261202/CSI/10B224/20261202100034200_P000001_CSI_P01_OK.bmp
+<outputRoot>/TRIM001/VISION/Image/20261202/CSI/10B224/20261202100034200_P000001_CSI_P01_OK.json
+<outputRoot>/TRIM001/VISION/Image/20261202/Side/10B224/20261202100104800_P000001_Side_S1_P1_OK.bmp
+<outputRoot>/TRIM001/VISION/Image/20261202/Side/10B224/20261202100104800_P000001_Side_S1_P1_OK.json
 ```
 
 파일 접미사는 **MachineId와 무관하게 `_Trimming.log` 고정**입니다. 날짜별 `yyyyMMdd` 폴더와 시간별 `yyyyMMddHH_Trimming.log` 파일을 사용하며, 같은 시간에는 이어 씁니다. 날짜/시간 경계는 이벤트 발생 시각을 기준으로 판단합니다. 해당 시간에 이벤트가 발생했을 때 파일을 만들며 이벤트 없는 시간의 빈 파일을 미리 만들지는 않습니다. 제어 PC에는 Image 폴더가 없습니다.
@@ -80,7 +80,7 @@ Datatime	MachineID	LogType	LotID	Recipe	ProductID	Status	Scope	OperationName	Ope
 
 공정 예시: 제품 투입 → 예열 → CSI 촬영 → 트리밍 → Side 촬영 → 판정 → 매거진 배출. Start/End는 같은 MachineID·LotID·ProductID·OperationName으로 연결하고 DurationMs는 실제 발생 시각 차이로 계산합니다. Data에는 긴 ExecId나 반복 식별자를 넣지 않고 `-`, `Result=OK`, `DurationMs=1800`, `FinalJudge=NG` 등만 기록합니다. 제어로그에는 이미지별 ImageId/Result 참조와 제품 최종 판정을 남깁니다. 검사 PC 로그는 Image_Result 및 Inspection_Judge 이벤트만 기록하며 동작 Start/End를 반복하지 않습니다. 디스크가 느리면 주기가 늘어날 수 있으며 미래 시각의 로그를 미리 채우지 않습니다. LotID는 `L20261202`처럼 날짜로 표시하고 ProductID는 `P000001`처럼 짧게 표시합니다. outputRoot의 `.product-sequence`를 원자적으로 갱신하여 같은 루트의 설비들과 재시작 사이에 번호를 이어 갑니다. 번호가 중간에 건너뛰어도 정상이며 이 파일을 삭제하거나 과거 값으로 되돌리지 마세요. 다른 생성 루트에서는 같은 번호가 나올 수 있으므로 MachineID·LotID·ProductID로 조인합니다.
 
-**이벤트 이름과 공정 시나리오는 시험용이며 실제 제어 SW 이벤트 계약 전체를 구현한 것은 아닙니다.** 이 단계는 파일 형식 및 타 PC 수집 시험이 목적입니다. 통바→4분할 추적·재검사 전체 시나리오 확장은 후속 범위입니다. 이미지는 인공 BMP 패턴이며 학습용 실물 데이터가 아닙니다. NG인 경우 각 검사 유형 첫 이미지에 모의 결함을 표시하며 로그에 `FinalJudge=NG`를 기록합니다. 이미지 파일명 최종 규약을 확정하는 작업은 아닙니다.
+**이벤트 이름과 공정 시나리오는 시험용이며 실제 제어 SW 이벤트 계약 전체를 구현한 것은 아닙니다.** 이 단계는 파일 형식 및 타 PC 수집 시험이 목적입니다. 통바→4분할 추적 확장은 후속 범위입니다. Side 추가 촬영 규칙은 아래와 같이 구현합니다. 이미지는 인공 BMP 패턴이며 학습용 실물 데이터가 아닙니다. CSI는 불량 제품의 첫 이미지, Side는 NG로 계획된 포인트에 모의 결함을 표시합니다. 하나 이상의 이미지가 NG이면 로그에 `FinalJudge=NG`를 기록합니다. 이미지 파일명 최종 규약을 확정하는 작업은 아닙니다.
 
 이전 초안의 `DATASETHUB_SIMULATOR_LOG=1` / `|` 형식과 혼합하지 않습니다. 같은 이름의 기존 로그 헤더가 다르면 덮어쓰지 않고 중단합니다. 이전 시험 데이터가 있는 경우 새 outputRoot를 지정하세요. 기존 데이터는 자동 삭제하지 않습니다.
 
@@ -94,12 +94,12 @@ Datatime	MachineID	LogType	LotID	Recipe	ProductID	Status	Scope	OperationName	Ope
 | cycleSeconds / timingJitter | 90 / 0.08 | 주기(초) 및 ±8% 편차 |
 | cycles | 10 | 설비당 제품 수, 0=연속 |
 | ngProbability / seed | 0.1 / 224 | NG 확률 및 계획 편차의 난수 시드 |
-| csiImages / sideImages | 4 / 8 | 제품당 검사 유형별 장수 |
+| csiImages / sideImages | 4 / 8 | CSI 장수 / Side 활성화(0=비활성, 양수=4면 규칙에 따라 8~20장 자동 생성) |
 | imageWidth / imageHeight | 640 / 360 | BMP 크기, 각각 64~2048 |
 | maxWriteDelayMs | 200 | 이벤트 발생 후 로그 쓰기 지연 상한 |
 | machines | TRIM001 / CTRL / VISION | 설비와 논리 제어/검사 PC 식별자 |
 
-ID·Recipe·LogType은 ASCII 영문·숫자·`_`·`-`를 사용합니다. `--fast`는 주기를 6초, CSI/Side 각 1장, 최대 쓰기 지연을 20ms로 바꿉니다. 시드는 계획 편차를 재현하며 실제 시각이나 제품 번호까지 같아지지는 않습니다. 초기 구성은 설비당 논리 제어 PC 1개, 검사 PC 1개이며 여러 설비를 추가할 수 있습니다.
+ID·Recipe·LogType은 ASCII 영문·숫자·`_`·`-`를 사용합니다. `--fast`는 주기 6초와 최대 쓰기 지연 20ms만 적용합니다. CSI 장수와 Side의 4면·8~20장 규칙은 유지합니다. 시드는 계획 편차를 재현하며 실제 시각이나 제품 번호까지 같아지지는 않습니다. 초기 구성은 설비당 논리 제어 PC 1개, 검사 PC 1개이며 여러 설비를 추가할 수 있습니다.
 
 ## Hub PC에서 공유폴더로 수집하기
 
@@ -136,13 +136,13 @@ dotnet run --project tests/DatasetHub.SimulatorTests -c Release
 
 ## 이미지·메타데이터·표준로그 매칭
 
-이미지 하나에 **같은 기본 이름의 JSON 하나**를 생성합니다. 짧은 파일명은 `P000001_CSI01.bmp` / `P000001_CSI01.json`, `P000001_Side01.bmp` / `P000001_Side01.json` 형태입니다. 제품명·LOT·PC·전체 시각 등을 파일명에 반복하지 않습니다.
+이미지 하나에 **같은 기본 이름의 JSON 하나**를 생성합니다. 파일명은 촬영시각(yyyyMMddHHmmssfff), ProductID, 검사 종류·면·포인트, 마지막 OK/NG를 포함합니다. 예시는 `20261202100034200_P000001_CSI_P01_OK.bmp` / `20261202100034200_P000001_CSI_P01_OK.json`, `20261202100104800_P000001_Side_S1_P1_OK.bmp` / `20261202100104800_P000001_Side_S1_P1_OK.json` 형태입니다. 제품명·LOT·PC·실행 GUID를 반복하지 않습니다. imageId에는 시각/판정을 넣지 않고 JSON의 imageFileName으로 실제 파일명을 참조합니다.
 
-JSON 스키마 v1에는 schemaVersion, simulated, machineId, pcId, controlPcId, lotId, recipe, productType, productId, imageId, inspectionType, pointNo, capturedAt, result, defectType, imageFileName, width, height, bytes, sha256이 들어갑니다. capturedAt은 시간대를 포함한 ISO 시각입니다. JSON은 이미지와 같은 폴더에 있으며 imageFileName은 그 폴더를 기준으로 한 파일명입니다. 원본 PC 절대 경로를 저장하지 않아 Hub로 복사한 뒤에도 같은 방식으로 참조할 수 있습니다.
+JSON 스키마 v2에는 schemaVersion, simulated, machineId, pcId, controlPcId, lotId, recipe, productType, productId, imageId, inspectionType, sideNo, pointNo, inspectionPass, capturedAt, result, defectType, imageFileName, width, height, bytes, sha256이 들어갑니다. capturedAt은 시간대를 포함한 ISO 시각입니다. JSON은 이미지와 같은 폴더에 있으며 imageFileName은 그 폴더를 기준으로 한 파일명입니다. 원본 PC 절대 경로를 저장하지 않아 Hub로 복사한 뒤에도 같은 방식으로 참조할 수 있습니다.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "simulated": true,
   "machineId": "TRIM001",
   "pcId": "VISION",
@@ -151,13 +151,15 @@ JSON 스키마 v1에는 schemaVersion, simulated, machineId, pcId, controlPcId, 
   "recipe": "10B224_R01",
   "productType": "10B224",
   "productId": "P000001",
-  "imageId": "P000001_CSI01",
+  "imageId": "P000001_CSI_P01",
   "inspectionType": "CSI",
+  "sideNo": null,
   "pointNo": 1,
+  "inspectionPass": 1,
   "capturedAt": "2026-12-02T10:00:34.200+09:00",
   "result": "NG",
   "defectType": "synthetic-scratch",
-  "imageFileName": "P000001_CSI01.bmp",
+  "imageFileName": "20261202100034200_P000001_CSI_P01_NG.bmp",
   "width": 640,
   "height": 360,
   "bytes": 691254,
@@ -165,7 +167,7 @@ JSON 스키마 v1에는 schemaVersion, simulated, machineId, pcId, controlPcId, 
 }
 ```
 
-위는 필드 설명용 예시이며 실제 생성 JSON에는 실제 이미지의 해시가 들어갑니다. 제어 표준로그의 ProductID 컬럼은 `P000001`, Image_ResultReceived 행의 Data는 `ImageId=P000001_CSI01;Result=NG`로 연결됩니다. JSON의 result는 이미지별 판정이고 표준로그의 FinalJudge는 제품 전체 판정입니다. 하나 이상의 이미지가 NG면 제품 판정도 NG입니다.
+위는 필드 설명용 예시이며 실제 생성 JSON에는 실제 이미지의 해시가 들어갑니다. 제어 표준로그의 ProductID 컬럼은 `P000001`, Image_ResultReceived 행의 Data는 `ImageId=P000001_CSI_P01;Result=NG`로 연결됩니다. JSON의 result는 이미지별 판정이고 표준로그의 FinalJudge는 제품 전체 판정입니다. 하나 이상의 이미지가 NG면 제품 판정도 NG입니다.
 
 매칭 순서:
 
@@ -180,3 +182,23 @@ JSON 스키마 v1에는 schemaVersion, simulated, machineId, pcId, controlPcId, 
 Hub는 ImageSourceRoot 아래 날짜 폴더에서 **지원 이미지와 같은 기본 이름의 `.json`**을 이미지와 나란히 수집합니다. 임의의 설정 JSON이나 이미지가 없는 JSON은 수집하지 않습니다. JSON 내용을 파싱하거나 필드를 바꾸지 않으며, 기존 이미지와 같은 크기/수정일 안정화·두 번 관찰·SHA-256·`.partial`·완료 이력 정책을 재사용합니다. JSON 통계는 CollectionResult의 MetadataFound/Copied/Skipped/Deferred/Failed/TransferredBytes로 이미지 통계와 구분합니다. 기존 모니터링 화면에 별도 메타데이터 통계 카드 추가는 이번 범위가 아닙니다. 복사 완료/오류는 기존 진행 로그 및 파일 이력에 남깁니다.
 
 생성기는 이미지와 JSON 각각 임시 파일에 기록한 후 최종 이름으로 이동하고, 둘이 완성된 뒤에 표준로그 이미지 이벤트를 남깁니다. 원본·수집본의 세 파일이 동시에 나타난다고 보장하지는 않습니다. 수집 도중 또는 강제 종료 시 한쪽만 존재할 수 있으므로 **이미지+JSON+참조 이벤트가 갖춰진 뒤** 매칭을 완료하고, 누락된 쌍은 다음 수집 후 재확인해야 합니다. 정상 Ctrl+C도 시점에 따라 완료되지 않은 제품을 남길 수 있습니다. 기존 시험 파일을 지우지 않으므로 새 규칙만 확인하려면 새 outputRoot로 시험하세요.
+
+## Side 촬영 규칙과 면·포인트
+
+- **4면 각각** 최초 `1 → 5`를 촬영합니다. 둘 다 OK면 해당 면은 통과하며 2·3·4를 촬영하지 않습니다.
+- **1 또는 5 중 하나라도 NG**이면 해당 면에서 `2 → 3 → 4`를 **전부** 추가 촬영합니다. 추가 촬영 중 NG가 나와도 남은 포인트를 생략하지 않습니다. 다른 정상 면에 추가 촬영을 전파하지 않습니다.
+- 기본 4면 × 2장 = **8장**, 네 면 모두 추가 촬영하면 4면 × 5장 = **20장**입니다. `sideImages`의 기존 양수 값은 호환을 위해 허용하지만 고정 장수를 의미하지 않습니다. `sideImages: 1`도 1장이 아니라 이 규칙을 활성화합니다. 0이면 Side 자체를 끕니다.
+- JSON `sideNo`: 1~4, `pointNo`: 실제 포인트 1~5, `inspectionPass`: 최초 1·5는 1, 추가 2·3·4는 2입니다. CSI는 sideNo=null, pointNo=1~csiImages, inspectionPass=1입니다. 스키마 v1의 Side pointNo는 단순 순번이었으므로 새 의미를 구분하기 위해 **schemaVersion=2**로 올렸습니다. Hub는 JSON 원본을 그대로 복사합니다.
+- `ngProbability`는 기존대로 제품 불량 시나리오 확률입니다. 불량 제품은 임의의 한 면 이상에서 1/5 중 하나 이상을 NG로 만들고, 추가 2·3·4의 개별 판정도 모의 생성합니다. 정상 제품은 모든 포인트가 OK입니다. 추가 촬영으로 최초 NG를 뒤집는 최종 판정 기준은 아직 정의하지 않았으므로 이번 단계에서는 최초 NG를 유지합니다.
+
+예시(2면의 5번에서 NG):
+
+```text
+20261202143025123_P000001_Side_S2_P1_OK.bmp
+20261202143025740_P000001_Side_S2_P5_NG.bmp
+20261202143026350_P000001_Side_S2_P2_OK.bmp
+20261202143026980_P000001_Side_S2_P3_NG.bmp
+20261202143027610_P000001_Side_S2_P4_OK.bmp
+```
+
+각 BMP와 같은 기본 이름의 `.json`을 함께 생성합니다. filename의 `S2`·`P5`·`NG`와 JSON의 sideNo=2·pointNo=5·result=NG가 일치합니다. 파일명 앞 17자리와 capturedAt도 같은 촬영 시각입니다. 정렬·제품 연결은 계속 JSON의 식별자를 기준으로 하며 PC 시계 차이만으로 매칭하지 않습니다.

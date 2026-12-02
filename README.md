@@ -16,7 +16,7 @@ Visual Studio 2026으로 빌드할 경우:
 
 ## 실시간 로그·이미지 생성기 (초안)
 
-별도 프로그램 `DatasetHub.Simulator`로 실제 시간에 맞춰 SEM_LOG 2.0 표준로그(TAB 11컬럼, 날짜 폴더/시간별 `_Trimming.log`)와 짧은 이름의 CSI/Side BMP·이미지별 JSON 메타데이터를 생성합니다. ProductID·ImageID로 표준로그와 연결할 수 있습니다. **다른 테스트 PC로 옮길 때는 `Build-Simulator.bat`를 실행하고 `artifacts/DatasetHub-Simulator-Windows-x64` 폴더 전체를 복사하세요. .NET 설치 없이 실행하는 독립 배포본입니다.** `Start-Simulator.bat --fast --cycles 2`로 약 12초 시험을 시작하세요. 기본 설정은 `config/simulator.example.json`이며 출력 폴더는 `runtime/simulator-source`입니다. 같은 PC에서는 생성된 `collector.json`을 사용할 수 있고, **다른 PC의 Hub에서는 생성 폴더를 공유한 UNC 경로**를 설비 관리에 등록해 수집합니다. 자세한 설정·경로·검증 방법은 [생성기 설명서](docs/SIMULATOR.md)를 참고하세요.
+별도 프로그램 `DatasetHub.Simulator`로 실제 시간에 맞춰 SEM_LOG 2.0 표준로그(TAB 11컬럼, 날짜 폴더/시간별 `_Trimming.log`)와 짧은 이름의 CSI/Side BMP·이미지별 JSON 메타데이터를 생성합니다. ProductID·ImageID로 표준로그와 연결할 수 있습니다. 파일명에 촬영시각·면·포인트·OK/NG를 표시하고 Side는 각 면의 1/5 검사 후 NG이면 2/3/4를 모두 촬영합니다(제품당 8~20장, 빠른 모드도 동일). **다른 테스트 PC로 옮길 때는 `Build-Simulator.bat`를 실행하고 `artifacts/DatasetHub-Simulator-Windows-x64` 폴더 전체를 복사하세요. .NET 설치 없이 실행하는 독립 배포본입니다.** `Start-Simulator.bat --fast --cycles 2`로 약 12초 시험을 시작하세요. 기본 설정은 `config/simulator.example.json`이며 출력 폴더는 `runtime/simulator-source`입니다. 같은 PC에서는 생성된 `collector.json`을 사용할 수 있고, **다른 PC의 Hub에서는 생성 폴더를 공유한 UNC 경로**를 설비 관리에 등록해 수집합니다. 자세한 설정·경로·검증 방법은 [생성기 설명서](docs/SIMULATOR.md)를 참고하세요.
 
 ## 모의 로그로 첫 수집 확인
 

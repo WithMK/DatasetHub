@@ -98,6 +98,17 @@ public sealed class Simulation(SimulatorOptions options)
             var lot = "L" + DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var duration = options.CycleSeconds * (1 + (random.NextDouble() * 2 - 1) * options.TimingJitter);
             var ng = random.NextDouble() < options.NgProbability;
+            // Preserve ngProbability as a product-level simulation probability.
+            // A faulty product has one or more faulty sides, with endpoint 1 and/or 5 failing.
+            var failedSides = ng ? random.Next(1, 16) : 0;
+            var failedEndpoints = Enumerable.Range(1, 4).ToDictionary(side => side, _ => random.Next(1, 4));
+            var sidePlan = options.SideImages == 0 ? Array.Empty<InspectionPoint>() : SideInspectionPlan.Create((side, point) =>
+                (failedSides & (1 << (side - 1))) != 0 && (point switch
+                {
+                    1 => (failedEndpoints[side] & 1) != 0,
+                    5 => (failedEndpoints[side] & 2) != 0,
+                    _ => random.NextDouble() < .5
+                })).ToArray();
             var clock = Stopwatch.StartNew();
             var starts = new Dictionary<(string Pc, string Operation), DateTimeOffset>();
             async Task At(double fraction, string pc, string scope, string name, string status, string detail = "")
@@ -129,12 +140,12 @@ public sealed class Simulation(SimulatorOptions options)
             await At(.08, machine.ControlPcId, "Loader", "PreHeating", "Start");
             await At(.28, machine.ControlPcId, "Loader", "PreHeating", "End", "Result=OK");
             await At(.38, machine.ControlPcId, "Table", "CSI_Inspection", "Start");
-            await Images(machine, "CSI", options.CsiImages, lot, product, ng, auditRoot, RecordImage, token);
+            await Images(machine, "CSI", Enumerable.Range(1, options.CsiImages).Select(i => new InspectionPoint(0, i, 1, ng && i == 1)).ToArray(), lot, product, auditRoot, RecordImage, token);
             await At(.38, machine.ControlPcId, "Table", "CSI_Inspection", "End", "Result=OK");
             await At(.42, machine.ControlPcId, "Table", "Blade_Cutting", "Start");
             await At(.56, machine.ControlPcId, "Table", "Blade_Cutting", "End", "Result=OK");
             await At(.72, machine.ControlPcId, "Unloader", "Side_Inspection", "Start");
-            await Images(machine, "Side", options.SideImages, lot, product, ng, auditRoot, RecordImage, token);
+            await Images(machine, "Side", sidePlan, lot, product, auditRoot, RecordImage, token);
             await At(.72, machine.ControlPcId, "Unloader", "Side_Inspection", "End", "Result=OK");
             var verdict = ng ? "FinalJudge=NG" : "FinalJudge=OK";
             await At(.82, machine.InspectionPcId, "Unloader", "Inspection_Judge", "Event", verdict);
@@ -147,21 +158,23 @@ public sealed class Simulation(SimulatorOptions options)
         }
     }
 
-    private async Task Images(SimulatedMachine machine, string kind, int count, string lot, string product, bool ng, string auditRoot, Func<InspectionMetadata, Task> recordImage, CancellationToken token)
+    private async Task Images(SimulatedMachine machine, string kind, IReadOnlyList<InspectionPoint> points, string lot, string product, string auditRoot, Func<InspectionMetadata, Task> recordImage, CancellationToken token)
     {
-        for (var i = 1; i <= count; i++)
+        foreach (var point in points)
         {
             token.ThrowIfCancellationRequested();
             var now = DateTimeOffset.Now;
-            var imageId = $"{product}_{kind}{i:D2}";
+            var imageId = kind == "Side" ? $"{product}_Side_S{point.SideNo}_P{point.PointNo}" : $"{product}_CSI_P{point.PointNo:D2}";
+            var verdict = point.IsNg ? "NG" : "OK";
+            var filename = now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture) + "_" + imageId + "_" + verdict;
             var relative = Path.Combine(machine.MachineId, machine.InspectionPcId, "Image", now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), kind, options.ProductType,
-                imageId + ".bmp");
+                filename + ".bmp");
             var path = Path.Combine(options.OutputRoot, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var partial = path + ".partial";
             try
             {
-                await File.WriteAllBytesAsync(partial, TestImage.Create(options.ImageWidth, options.ImageHeight, kind == "CSI", ng && i == 1, i), token);
+                await File.WriteAllBytesAsync(partial, TestImage.Create(options.ImageWidth, options.ImageHeight, kind == "CSI", point.IsNg, point.PointNo), token);
                 token.ThrowIfCancellationRequested();
                 File.Move(partial, path, false);
                 files[path] = relative;
@@ -170,10 +183,9 @@ public sealed class Simulation(SimulatorOptions options)
             var bytes = new FileInfo(path).Length;
             using var imageStream = File.OpenRead(path);
             var hash = Convert.ToHexString(SHA256.HashData(imageStream));
-            var isNg = ng && i == 1;
-            var metadata = new InspectionMetadata(1, true, machine.MachineId, machine.InspectionPcId, machine.ControlPcId,
-                lot, options.Recipe, options.ProductType, product, imageId, kind, i, now,
-                isNg ? "NG" : "OK", isNg ? "synthetic-scratch" : "None", Path.GetFileName(path), options.ImageWidth,
+            var metadata = new InspectionMetadata(2, true, machine.MachineId, machine.InspectionPcId, machine.ControlPcId,
+                lot, options.Recipe, options.ProductType, product, imageId, kind, kind == "Side" ? point.SideNo : null, point.PointNo, point.InspectionPass, now,
+                verdict, point.IsNg ? "synthetic-scratch" : "None", Path.GetFileName(path), options.ImageWidth,
                 options.ImageHeight, bytes, hash);
             var metadataPath = Path.ChangeExtension(path, ".json");
             var metadataPartial = metadataPath + ".partial";
@@ -187,7 +199,7 @@ public sealed class Simulation(SimulatorOptions options)
             finally { if (File.Exists(metadataPartial)) File.Delete(metadataPartial); }
             await recordImage(metadata);
             await Audit(auditRoot, new { occurred = now, machine.MachineId, pc = machine.InspectionPcId, lot, product,
-                imageId, kind, position = i, ng = isNg, path, metadataPath }, token);
+                imageId, kind, sideNo = point.SideNo, pointNo = point.PointNo, inspectionPass = point.InspectionPass, ng = point.IsNg, path, metadataPath }, token);
         }
     }
 
