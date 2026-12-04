@@ -68,10 +68,11 @@ internal static class MonitoringTests
             await new Collector(options).RunAllAsync();
             var second = await service.ReadAsync(path, TimeSpan.Zero);
             Check(second.Sources[0].Image.Copied == 1 && second.Sources[0].Image.Bytes == 3 && second.Sources[0].Log.Unchanged == 1 && second.Sources[0].Log.Bytes == 0, "image transfer and unchanged log statistics");
+            Check(second.Sources[2].ConsecutiveFailures == 2 && second.Sources[0].LastFailure == "", "monitor counts only the current failure streak");
             Directory.CreateDirectory(Path.Combine(root,"offline"));
             await new Collector(options).RunAllAsync();
             var recovered = await service.ReadAsync(path, TimeSpan.Zero);
-            Check(recovered.Sources[2].State == "정상" && recovered.Sources[2].LastError.Length > 0, "failure recovery retains historical error but restores normal status");
+            Check(recovered.Sources[2].State == "정상" && recovered.Sources[2].LastError.Length > 0 && recovered.Sources[2].ConsecutiveFailures == 0 && recovered.Sources[2].LastFailure.Length > 0, "failure recovery retains historical error but restores normal status");
             var journal = new ReliabilityJournal(options.DatabasePath);
             journal.Fault("M1", "DUAL", "Missing:test", "known pending file missing");
             var unresolved = (await service.ReadAsync(path, TimeSpan.Zero)).Sources[0];

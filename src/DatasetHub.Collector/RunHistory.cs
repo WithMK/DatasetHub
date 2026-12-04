@@ -17,6 +17,8 @@ internal sealed partial class History
               StartedUtc TEXT NOT NULL, CompletedUtc TEXT, Outcome TEXT NOT NULL, StatsJson TEXT,
               PRIMARY KEY (RunId,MachineId,PcId));
             CREATE INDEX IF NOT EXISTS IX_SourceRuns_SourceTime ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,StartedUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_SourceRuns_LastFailure ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,StartedUtc DESC) WHERE Outcome='Failed';
+            CREATE INDEX IF NOT EXISTS IX_SourceRuns_LastSuccess ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,CompletedUtc DESC) WHERE Outcome='Success';
             CREATE INDEX IF NOT EXISTS IX_CollectionRuns_Time ON CollectionRuns(StartedUtc DESC);
             """;
         cmd.ExecuteNonQuery();

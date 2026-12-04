@@ -62,7 +62,7 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
                 cmd.CommandText = "SELECT s.StartedUtc,s.Outcome,s.StatsJson,CASE WHEN s.Outcome IN ('Failed','Cancelled','Interrupted') THEN r.Error ELSE NULL END FROM SourceCollectionRuns s JOIN CollectionRuns r ON r.Id=s.RunId WHERE s.MachineId=$m COLLATE NOCASE AND s.PcId=$p COLLATE NOCASE ORDER BY s.StartedUtc DESC LIMIT 1";
                 Key(cmd, machine.MachineId, pc.PcId);
                 using (var reader = cmd.ExecuteReader()) if (reader.Read()) { attempt = Date(reader.GetString(0)); outcome = reader.GetString(1); metrics = Metrics(reader.IsDBNull(2) ? null : reader.GetString(2)); error = reader.IsDBNull(3) ? "" : reader.GetString(3); }
-                cmd.CommandText = "SELECT MAX(CompletedUtc) FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Success'";
+                cmd.CommandText = "SELECT CompletedUtc FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Success' AND CompletedUtc IS NOT NULL ORDER BY CompletedUtc DESC LIMIT 1";
                 if (cmd.ExecuteScalar() is string text) success = Date(text);
             }
             if (db != null && HasTable(db, "ScanErrors"))
@@ -137,22 +137,26 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
             using var c=db.CreateCommand();Key(c,row.MachineId,row.PcId);
             if(HasTable(db,"SourceCollectionRuns"))
             {
-                c.CommandText="SELECT Outcome,StartedUtc,CompletedUtc,StatsJson FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE ORDER BY StartedUtc DESC";
-                using var reader=c.ExecuteReader();int failures=0;bool streak=true,first=true;string failure="",duration="",freshness="";
-                while(reader.Read())
+                c.CommandText = "SELECT Outcome,StartedUtc,CompletedUtc,StatsJson FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE ORDER BY StartedUtc DESC";
+                using (var reader = c.ExecuteReader())
                 {
-                    var outcome=reader.GetString(0);
-                    if(streak && outcome=="Failed")failures++;else streak=false;
-                    if(outcome=="Failed" && failure.Length==0)failure=Date(reader.IsDBNull(2)?reader.GetString(1):reader.GetString(2)).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-                    if(first)
+                    if (reader.Read())
                     {
-                        duration=((reader.IsDBNull(2)?DateTime.UtcNow:Date(reader.GetString(2)))-Date(reader.GetString(1))).ToString(@"dd\.hh\:mm\:ss");
-                        if(!reader.IsDBNull(3)){var stats=JsonSerializer.Deserialize<SourceScanStatus>(reader.GetString(3));freshness=stats?.LatestWriteUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")??"로그 없음/미관측";}
-                        first=false;
+                        var completed = reader.IsDBNull(2) ? DateTime.UtcNow : Date(reader.GetString(2));
+                        var duration = completed - Date(reader.GetString(1));
+                        var freshness = reader.IsDBNull(3) ? "" : JsonSerializer.Deserialize<SourceScanStatus>(reader.GetString(3))?.LatestWriteUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "로그 없음/미관측";
+                        var failures = 0;
+                        while (reader.GetString(0) == "Failed")
+                        {
+                            failures++;
+                            if (!reader.Read()) break;
+                        }
+                        row = row with { ConsecutiveFailures = failures, Duration = duration.ToString(@"dd\.hh\:mm\:ss"), Freshness = freshness };
                     }
-                    if(!streak && failure.Length>0)break;
                 }
-                row=row with { ConsecutiveFailures=failures, LastFailure=failure,Duration=duration,Freshness=freshness };
+                c.CommandText = "SELECT COALESCE(CompletedUtc,StartedUtc) FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Failed' ORDER BY StartedUtc DESC LIMIT 1";
+                if (c.ExecuteScalar() is string lastFailure)
+                    row = row with { LastFailure = Date(lastFailure).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") };
             }
             if(HasTable(db,"SourceHealth"))
             {
