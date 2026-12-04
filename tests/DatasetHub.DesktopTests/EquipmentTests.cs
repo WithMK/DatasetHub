@@ -61,7 +61,7 @@ internal static class EquipmentTests
             Check((await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0].Connection == "접근 가능", "monitoring shares equipment startup connection result");
             startupProbe.Connected = false; await startup.CheckConnectionsAsync(appliedOnly: true);
             var disconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];
-            Check(startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && disconnected.State == "연결 실패" && disconnected.Connection == "접근 실패" && disconnected.CollectionState == "이력 없음" && disconnected.LastAttemptUtc == null,
+            Check(startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && disconnected.State == "연결 실패" && disconnected.Connection == "접근 실패" && disconnected.CollectionState == "이력 없음" && disconnected.ConnectionCheckedUtc.HasValue && disconnected.LastAttemptUtc == null,
                 "connection failure overrides stale normal display without fabricating a collection attempt");
             startupProbe.Connected = true; await startup.CheckConnectionsAsync(appliedOnly: true);
             var reconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];

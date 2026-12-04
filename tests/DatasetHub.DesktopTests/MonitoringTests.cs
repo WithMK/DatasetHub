@@ -72,6 +72,17 @@ internal static class MonitoringTests
             await new Collector(options).RunAllAsync();
             var recovered = await service.ReadAsync(path, TimeSpan.Zero);
             Check(recovered.Sources[2].State == "정상" && recovered.Sources[2].LastError.Length > 0, "failure recovery retains historical error but restores normal status");
+            var journal = new ReliabilityJournal(options.DatabasePath);
+            journal.Fault("M1", "DUAL", "Missing:test", "known pending file missing");
+            var unresolved = (await service.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(unresolved.State == "실패" && unresolved.CollectionState == "정상" && unresolved.Incident.Contains("pending file"),
+                "completed scan cannot hide an unresolved missing file");
+            journal.Resolve("M1", "DUAL", "Missing:test");
+            Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources[0].State == "정상", "resolved incident restores healthy state");
+            var recent = (await service.ReadAsync(path, TimeSpan.Zero, includeEvents: true)).Events;
+            Check(recent.Any(e => e.Type == "failure" && e.Message.Contains("pending file")) &&
+                recent.Any(e => e.Type == "recovered" && e.PcId == "DUAL") && recent.Any(e => e.PcId == "OFFLINE"),
+                "web feed retains both failure and recovery and includes other PCs");
             schedules.Start(options.DatabasePath); schedules.Waiting(options.DatabasePath, DateTime.UtcNow.AddMinutes(-10));
             // A due time later than the successful scan represents a missed subsequent cycle.
             using (var db = new SqliteConnection($"Data Source={options.DatabasePath};Pooling=False"))

@@ -22,15 +22,8 @@ internal sealed class HubStatusApi(ICollectionMonitoringService monitoring, IAct
             {
                 try
                 {
-                    var snapshot = await monitoring.ReadAsync(configuration.Path, TimeSpan.FromMinutes(2));
+                    var snapshot = await monitoring.ReadAsync(configuration.Path, TimeSpan.FromMinutes(2), includeEvents: true);
                     var now = DateTime.UtcNow;
-                    var events = new List<object>();
-                    foreach (var source in snapshot.Sources.Where(row => row.LastError.Length > 0).Take(10))
-                    {
-                        var last = (await monitoring.ErrorsAsync(configuration.Path, source.MachineId, source.PcId)).FirstOrDefault();
-                        if (last is not null) events.Add(new { id = $"{source.MachineId}/{source.PcId}/{last.OccurredUtc:O}", source.MachineId, source.PcId,
-                            at = last.OccurredUtc, type = "failure", message = last.Error });
-                    }
                     return Results.Json(new
                     {
                         id = "DatasetHub", state = "online", observedAt = now,
@@ -41,12 +34,12 @@ internal sealed class HubStatusApi(ICollectionMonitoringService monitoring, IAct
                             state = row.State switch { "정상" => "success", "수집 중" => "running", "지연" or "중단" => "warning", "실패" or "연결 실패" => "error", "비활성" => "inactive", "이력 없음" => "none", _ => "unknown" },
                             access = row.Connection switch { "접근 가능" => "available", "접근 실패" => "unavailable", _ => "unknown" },
                             lastAttemptAt = row.LastAttemptUtc, lastSuccessAt = row.LastSuccessUtc,
-                            lastError = row.LastError.Length > 0 ? row.LastError : row.Incident,
+                            lastError = row.LastError.Length > 0 ? row.LastError : row.Incident, incident = row.Incident,
                             recovery = row.Recovery, collectionState = row.CollectionState, connection = row.Connection,
-                            connectionCheckedAt = row.ConnectionCheckedAt, connectionMessage = row.ConnectionMessage,
+                            row.ConnectionCheckedUtc, connectionCheckedAt = row.ConnectionCheckedAt, connectionMessage = row.ConnectionMessage,
                             log = row.Log, image = row.Image
                         }),
-                        events
+                        events = snapshot.Events
                     });
                 }
                 catch (Exception error)

@@ -30,7 +30,7 @@ internal sealed partial class History
             cmd.CommandText = "INSERT INTO ScanErrors(MachineId,PcId,Path,Error,UpdatedUtc,Operation) SELECT MachineId,PcId,RelativePath,Error,UpdatedUtc,'LegacyFile' FROM Files WHERE Status='Failed' AND Error IS NOT NULL";
             cmd.ExecuteNonQuery();
         }
-        cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_ScanErrors_SourceTime ON ScanErrors(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,UpdatedUtc DESC)";
+        cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_ScanErrors_Time ON ScanErrors(UpdatedUtc DESC); CREATE INDEX IF NOT EXISTS IX_ScanErrors_SourceTime ON ScanErrors(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,UpdatedUtc DESC)";
         cmd.ExecuteNonQuery(); tx.Commit();
     }
     public void BeginRun(DateOnly from, DateOnly to, string scope)

@@ -1,14 +1,14 @@
 # DatasetHub
 
-설비 PC의 표준 `.log`와 검사 이미지를 중앙 PC로 가져와 복사 이력을 SQLite에 기록하는 Windows 시험용 프로그램입니다. 현재는 **파일 수집 단계**이며 이미지 내용 분석과 Dataset 생성은 아직 구현 전입니다. 이미지와 같은 이름의 JSON 메타데이터는 함께 수집합니다. 개발 내용은 [PR #1](https://github.com/WithMK/DatasetHub/pull/1)의 `feat/log-collector-prototype` 브랜치에 있습니다. `main` 브랜치에는 아직 이 실행 프로그램이 없습니다.
+설비 PC의 표준 `.log`와 검사 이미지를 중앙 PC로 가져와 복사 이력을 SQLite에 기록하는 Windows 시험용 프로그램입니다. 현재는 **파일 수집 단계**이며 이미지 내용 분석과 Dataset 생성은 아직 구현 전입니다. 이미지와 같은 이름의 JSON 메타데이터는 함께 수집합니다. 개발 내용은 [PR #3](https://github.com/WithMK/DatasetHub/pull/3)의 `feat/studio-status-api` 브랜치에 있습니다. `main` 브랜치에는 아직 이 실행 프로그램이 없습니다.
 
 ## EXE를 바로 실행하기
 
-Windows x64에서 [최신 시험용 ZIP 다운로드](https://github.com/WithMK/DatasetHub/actions/runs/40422042841/artifacts/12696604837)를 사용하거나, 아래의 Visual Studio 빌드 방법을 사용합니다. CI 아티팩트는 보관 기한이 있으므로 링크가 만료되면 [PR의 최신 통과한 Actions 실행](https://github.com/WithMK/DatasetHub/actions)에서 `DatasetHub-Windows-x64`를 받으세요. 다운로드한 ZIP 안의 `DatasetHub-Windows-x64.zip`을 **한 번 더 압축 해제**한 뒤 `DatasetHub.Desktop.exe`를 실행합니다. 이 ZIP은 .NET 런타임을 포함하므로 VS와 SDK 설치가 필요하지 않습니다.
+Windows x64에서 [Studio 연동 브랜치의 Windows 빌드](https://github.com/WithMK/DatasetHub/actions/workflows/collector.yml?query=branch%3Afeat%2Fstudio-status-api)에서 통과한 실행의 `DatasetHub-Windows-x64`를 사용하거나, 아래의 Visual Studio 빌드 방법을 사용합니다. CI 아티팩트는 보관 기한이 있으므로 링크가 만료되면 [PR의 최신 통과한 Actions 실행](https://github.com/WithMK/DatasetHub/actions)에서 `DatasetHub-Windows-x64`를 받으세요. 다운로드한 ZIP 안의 `DatasetHub-Windows-x64.zip`을 **한 번 더 압축 해제**한 뒤 `DatasetHub.Desktop.exe`를 실행합니다. 이 ZIP은 .NET 런타임을 포함하므로 VS와 SDK 설치가 필요하지 않습니다.
 
 Visual Studio 2026으로 빌드할 경우:
 
-1. `feat/log-collector-prototype` 브랜치를 내려받아 저장소 루트의 **`DatasetHub.sln`**을 엽니다. VS의 `.NET 데스크톱 개발` 워크로드와 .NET 10 SDK가 필요합니다.
+1. `feat/studio-status-api` 브랜치를 내려받아 저장소 루트의 **`DatasetHub.sln`**을 엽니다. VS의 `.NET 데스크톱 개발` 워크로드와 .NET 10 SDK가 필요합니다.
 2. **빌드 → 솔루션 빌드**를 누릅니다. NuGet 복원에 실패하면 패키지 접근 설정을 확인합니다.
 3. 탐색기에서 **`run\Debug\DatasetHub.Desktop.exe`**를 실행합니다. Release로 빌드했다면 `run\Release\DatasetHub.Desktop.exe`입니다. 설정은 솔루션 루트의 **`config\`**에서 읽습니다. 솔루션 폴더 이름이 `DataCollect`라면 `DataCollect\config\`입니다.
 

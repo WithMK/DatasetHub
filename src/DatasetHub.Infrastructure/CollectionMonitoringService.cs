@@ -38,7 +38,7 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
             (new(s.Files, s.Updated, s.Unchanged, s.Failed - s.ImageFailed, s.LogDeferred, s.LogBytes),
              new(s.ImageFiles, s.ImagesCopied, s.ImagesSkipped, s.ImageFailed, s.ImagesDeferred, s.ImageBytes));
     }
-    public Task<MonitoringSnapshot> ReadAsync(string configurationPath, TimeSpan delayGrace) => Task.Run(() =>
+    public Task<MonitoringSnapshot> ReadAsync(string configurationPath, TimeSpan delayGrace, bool includeEvents = false) => Task.Run(() =>
     {
         if (delayGrace < TimeSpan.Zero) throw new ArgumentException("지연 유예 시간은 0 이상이어야 합니다.");
         var options = Options(configurationPath);
@@ -89,18 +89,45 @@ public sealed class CollectionMonitoringService(IActiveCollectorConfiguration ac
                 {
                     Connection = connection.State switch { ConnectionCheckState.Connected => "접근 가능", ConnectionCheckState.Failed => "접근 실패", _ => "확인 중" },
                     ConnectionMessage = connection.Message,
+                    ConnectionCheckedUtc = connection.CheckedUtc,
                     ConnectionCheckedAt = connection.CheckedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     LastConnectionSuccess = connection.LastSuccessUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionSuccess,
                     LastConnectionFailure = connection.LastFailureUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionFailure
                 };
-                if (machine.Enabled && connection.State != ConnectionCheckState.Connected)
+                if (machine.Enabled && connection.State != ConnectionCheckState.Connected &&
+                    (connection.State == ConnectionCheckState.Failed || row.Health != "Error"))
                     row = row with { State = connection.State == ConnectionCheckState.Failed ? "연결 실패" : "연결 확인 중", Health = connection.State == ConnectionCheckState.Failed ? "Error" : "Warning",
                         LastError = connection.State == ConnectionCheckState.Failed ? connection.Message : row.LastError };
             }
+            if (machine.Enabled && row.Health == "Error" && row.State != "연결 실패")
+                row = row with { State = "실패" };
+            if (!machine.Enabled) row = row with { Health = "Idle" };
             sources.Add(row);
         }
-        return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources);
+        return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources)
+        {
+            Events = includeEvents && db != null ? RecentEvents(db) : []
+        };
     });
+    private static IReadOnlyList<MonitoringEvent> RecentEvents(SqliteConnection db)
+    {
+        var queries = new List<string>();
+        if (HasTable(db, "ScanErrors"))
+            queries.Add("SELECT 'scan-'||Id AS EventId,MachineId,PcId,UpdatedUtc AS At,'failure' AS Type,Error AS Message FROM ScanErrors");
+        if (HasTable(db, "ReliabilityIncidents"))
+        {
+            queries.Add("SELECT 'incident-'||Id AS EventId,MachineId,PcId,LastUtc AS At,'failure' AS Type,Kind||' · '||Message AS Message FROM ReliabilityIncidents");
+            queries.Add("SELECT 'resolved-'||Id AS EventId,MachineId,PcId,RecoveredUtc AS At,'recovered' AS Type,Kind||' · 복구 완료' AS Message FROM ReliabilityIncidents WHERE RecoveredUtc IS NOT NULL");
+        }
+        if (queries.Count == 0) return [];
+        using var command = db.CreateCommand();
+        command.CommandText = string.Join(" UNION ALL ", queries) + " ORDER BY At DESC, EventId DESC LIMIT 100";
+        using var reader = command.ExecuteReader();
+        var events = new List<MonitoringEvent>();
+        while (reader.Read())
+            events.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), Date(reader.GetString(3)), reader.GetString(4), reader.GetString(5)));
+        return events;
+    }
     private static SourceCollectionState Enrich(SqliteConnection? db,SourceCollectionState row,ScheduleState? schedule)
     {
         row = row with { Health = row.State switch { "정상"=>"Success", "수집 중"=>"Running", "실패"=>"Error", "지연" or "중단"=>"Warning", _=>"Idle" }, NextScheduled = schedule?.DueUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "수동/중지" };
