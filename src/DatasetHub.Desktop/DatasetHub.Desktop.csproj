@@ -8,6 +8,7 @@
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- Own the executable dependency here so RID-specific publishing includes it only once. -->
     <ProjectReference Include="../DatasetHub.Collector/DatasetHub.Collector.csproj" />
     <ProjectReference Include="../DatasetHub.Modules.Equipment/DatasetHub.Modules.Equipment.csproj" />

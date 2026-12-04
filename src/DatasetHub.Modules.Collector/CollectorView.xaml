@@ -11,8 +11,8 @@
   <Grid Grid.Row="1" Margin="0,0,0,12">
    <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock Text="설정 파일" VerticalAlignment="Center"/>
-   <TextBox Grid.Column="1" Text="{Binding ConfigPath, UpdateSourceTrigger=PropertyChanged}" MinHeight="30" VerticalContentAlignment="Center"/>
-   <Button Grid.Column="2" Content="찾아보기" Click="Browse_Click" Margin="8,0,0,0" Padding="14,4"/>
+   <TextBox Grid.Column="1" Text="{Binding ConfigPath, Mode=OneWay}" IsReadOnly="True" MinHeight="30" VerticalContentAlignment="Center"/>
+   <TextBlock Grid.Column="2" Text="설비 관리에서 설정 선택" VerticalAlignment="Center" Margin="8,0,0,0"/>
   </Grid>
   <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,14">
    <CheckBox Content="기간 직접 지정" IsChecked="{Binding UseDateRange}" VerticalAlignment="Center" Margin="0,0,16,0"/>

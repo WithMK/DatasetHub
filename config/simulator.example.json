@@ -1,0 +1,19 @@
+{
+  "outputRoot": "../runtime/simulator-source",
+  "productType": "10B224",
+  "recipe": "10B224_R01",
+  "logType": "A",
+  "cycleSeconds": 90,
+  "timingJitter": 0.08,
+  "ngProbability": 0.1,
+  "cycles": 10,
+  "seed": 224,
+  "csiImages": 4,
+  "sideImages": 8,
+  "imageWidth": 640,
+  "imageHeight": 360,
+  "maxWriteDelayMs": 200,
+  "machines": [
+    { "machineId": "TRIM001", "controlPcId": "CTRL", "inspectionPcId": "VISION" }
+  ]
+}

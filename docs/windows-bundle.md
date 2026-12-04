@@ -10,3 +10,7 @@
 실제 장비에는 아직 연결하지 마세요. 완료 표시 규칙과 로그 인코딩을 실제 샘플로 확인해야 합니다. 장비 연결을 시험할 때에는 `config/collector.local-example.json`을 다른 이름으로 복사해 공유 경로와 서버 보관 경로를 수정합니다. 설정 파일의 상대 경로는 해당 설정 파일 위치를 기준으로 해석합니다. 배포 패키지는 이력 DB와 원본 파일을 포함하지 않습니다.
 
 콘솔 점검: `./console/DatasetHub.Collector.exe ./config/collector.local-example.json 20261026 20261026`
+
+## 실시간 생성기 초안
+
+`Start-Simulator.bat --fast --cycles 2`로 실제 시간 기반 로그·CSI/Side BMP 생성을 시험할 수 있습니다. 기본 설정은 `config/simulator.example.json`, 실행 파일은 `simulator/DatasetHub.Simulator.exe`입니다. 함께 제공되는 `SIMULATOR.md`에 설정과 Hub 연결 방법이 있습니다.

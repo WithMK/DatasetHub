@@ -33,14 +33,61 @@ internal static class EquipmentTests
             """;
             await File.WriteAllTextAsync(path, raw, new UTF8Encoding(true));
             var store = new EquipmentConfigurationService();
+            var designPath = Path.Combine(root, "design.json");
+            var designExample = await File.ReadAllTextAsync(Path.GetFullPath("config/collector.example.json"));
+            await File.WriteAllTextAsync(designPath, designExample);
+            try { await store.LoadAsync(designPath); throw new Exception("design-only example was accepted"); }
+            catch (InvalidDataException error)
+            {
+                Check(error.Message.Contains("collector.local-example.json"), "design-only JSON points to runnable configuration");
+            }
+            Check(await File.ReadAllTextAsync(designPath) == designExample, "design-only JSON remains unchanged");
             var doc = await store.LoadAsync(path);
             Check(doc.Json["destinationRoot"]!.GetValue<string>() == "archive", "legacy destinationRoot and UTF-8 BOM load");
             var snapshot = new ConfigurationService().Read<CollectorOptions>(path);
             snapshot.Validate(root);
             var dialog = new TestConfirmation(); var close = new CloseGuard(); var events = new EventAggregator();
             var probe = new PathProbeService(new PathReader());
-            var vm = new EquipmentViewModel(store, new ConfigurationService(), dialog, probe, close, new FileLogger(), events) { ConfigPath = path };
+            var picker = new TestFileSelection();
+            var active = new ActiveCollectorConfiguration(new ConfigurationService());
+            active.Path = path;
+            var connections = new ConnectionStatusStore();
+            var startupStore = new NoReloadStore(store); var startupProbe = new MutableProbe();
+            var startup = new EquipmentViewModel(startupStore, new ConfigurationService(), picker, active, dialog, startupProbe, connections, new CloseGuard(), new FileLogger(), events);
+            Check(await startup.InitializeAsync() && startupStore.LoadCalls == 0 && startup.LoadedPath == path && startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected,
+                "startup populates equipment and probes all PCs using the already loaded snapshot");
+            Check(active.ReadDocument().Revision == doc.Revision, "startup snapshot preserves exact BOM file revision for safe editing");
+            var monitoring = new CollectionMonitoringService(active, new CollectionScheduleState(), connections);
+            Check((await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0].Connection == "접근 가능", "monitoring shares equipment startup connection result");
+            startupProbe.Connected = false; await startup.CheckConnectionsAsync(appliedOnly: true);
+            var disconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(startup.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && disconnected.State == "연결 실패" && disconnected.Connection == "접근 실패" && disconnected.CollectionState == "이력 없음" && disconnected.ConnectionCheckedUtc.HasValue && disconnected.LastAttemptUtc == null,
+                "connection failure overrides stale normal display without fabricating a collection attempt");
+            startupProbe.Connected = true; await startup.CheckConnectionsAsync(appliedOnly: true);
+            var reconnected = (await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(reconnected.Connection == "접근 가능" && reconnected.State == "이력 없음" && reconnected.LastConnectionFailure.Length > 0 && reconnected.LastConnectionSuccess.Length > 0,
+                "connection recovery restores collection status and retains both connection timestamps");
+            connections.Update(path, "M01", "CTRL", "draft-only", "images", ConnectionCheckState.Failed, "unapplied draft");
+            Check((await monitoring.ReadAsync(path, TimeSpan.Zero)).Sources[0].Connection == "접근 가능", "draft path probes do not overwrite the applied source connection");
+            var vm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, probe, connections, close, new FileLogger(), events) { ConfigPath = path };
             Check(await vm.LoadAsync(), "equipment configuration load");
+            Check(active.Path == path, "selected configuration shared with other modules");
+            var alternate = Path.Combine(root, "alternate.json");
+            await File.WriteAllTextAsync(alternate, raw.Replace("M01", "M03"));
+            Check(!await vm.BrowseAsync() && vm.ConfigPath == path && vm.LoadedPath == path, "cancel file selection keeps loaded settings");
+            picker.Selected = alternate;
+            Check(await vm.BrowseAsync() && vm.ConfigPath == alternate && vm.LoadedPath == alternate &&
+                vm.Equipments[0].MachineId == "M03", "selected JSON is loaded, not only selected");
+            vm.ConfigPath = path;
+            Check(await vm.LoadAsync() && vm.Equipments[0].MachineId == "M01", "typed path reloads JSON");
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected, "reloading equipment retains the shared startup connection result");
+            await vm.CheckConnectionsAsync();
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Connected, "all readable paths show connected");
+            vm.Equipments[0].Pcs[0].ImageSourceRoot = "missing";
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Unchecked, "path edit invalidates connection result");
+            await vm.CheckConnectionsAsync();
+            Check(vm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && vm.Equipments[0].Pcs[0].Connection.Contains("이미지: 연결 실패"), "one failed share marks PC failed");
+            vm.Equipments[0].Pcs[0].ImageSourceRoot = "images";
             vm.AddEquipmentCommand.Execute();
             var added = vm.SelectedEquipment!; added.MachineId = "M02"; added.Enabled = false;
             vm.AddPcCommand.Execute(); vm.SelectedPc!.PcId = "INSPECT"; vm.SelectedPc.ImageSourceRoot = "images";
@@ -71,6 +118,7 @@ internal static class EquipmentTests
             vm.SelectedEquipment.MachineId = "RENAMED"; dialog.Accept = false;
             Check(!await vm.SaveAsync() && dialog.LastMessage.Contains("MachineId"), "MachineId rename requires warning confirmation");
             dialog.Accept = true; Check(await vm.SaveAsync(), "confirmed MachineId rename saves");
+            Check(active.Read<CollectorOptions>().Equipments.All(x => x.MachineId != "RENAMED"), "saving does not apply a configuration snapshot");
             Check(snapshot.Equipments.Count == 1 && snapshot.Equipments[0].MachineId == "M01", "running collector snapshot unaffected by save");
             var next = new ConfigurationService().Read<CollectorOptions>(path); next.Validate(root);
             Check(next.Equipments.Count == 2 && next.Equipments[1].MachineId == "RENAMED", "next collector execution reads updated configuration");
@@ -80,7 +128,7 @@ internal static class EquipmentTests
             vm.SelectedEquipment = vm.Equipments[1]; vm.SelectedPc = vm.SelectedEquipment.Pcs[1];
             vm.DeletePcCommand.Execute(); Check(vm.SelectedEquipment.Pcs.Count == 1, "PC delete");
             vm.DeleteEquipmentCommand.Execute(); Check(vm.Equipments.Count == 1, "equipment delete");
-            Check(await vm.SaveAsync() && File.Exists(Path.Combine(root, "archive", "M01", "20261103", "test.log")) && File.Exists(Path.Combine(root, "history.db")), "settings delete never deletes archive or database");
+            Check(await vm.SaveAsync() && File.Exists(Path.Combine(root, "archive", "Data", "M01", "CTRL", "Log", "20261103", "test.log")) && File.Exists(Path.Combine(root, "history.db")), "settings delete never deletes archive or database");
             vm.SelectedEquipment!.Enabled = false;
             dialog.Decision = UnsavedDecision.Cancel;
             Check(!await close.CanCloseAsync() && vm.IsDirty, "unsaved exit cancelled");
@@ -114,12 +162,12 @@ internal static class EquipmentTests
             }
             else Console.WriteLine("SKIP real UNC share (DATASETHUB_TEST_SHARE not set)");
             var slow = new ControlledProbe();
-            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), dialog, slow, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
+            var asyncVm = new EquipmentViewModel(store, new ConfigurationService(), picker, active, dialog, slow, connections, new CloseGuard(), new FileLogger(), events) { ConfigPath = path };
             await asyncVm.LoadAsync();
             var checking = asyncVm.CheckConnectionsAsync();
-            Check(asyncVm.IsBusy && !checking.IsCompleted, "path checking asynchronous; dispatcher remains available");
+            Check(!asyncVm.IsBusy && !checking.IsCompleted && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Checking, "path checking asynchronous; editor remains available");
             slow.Complete(); await checking;
-            Check(!asyncVm.IsBusy && asyncVm.Equipments[0].Pcs[0].Connection.Contains("연결 실패"), "per-path failure does not abort other path checks");
+            Check(!asyncVm.IsBusy && asyncVm.Equipments[0].Pcs[0].ConnectionState == PcConnectionState.Failed && asyncVm.Equipments[0].Pcs[0].Connection.Contains("연결 실패"), "per-path failure does not abort other path checks");
             // Real RegionManager + a dirty VM: cancel and discard through Prism's callback.
             var editor = app.Container.Resolve<EquipmentViewModel>(); editor.ConfigPath = path;
             Check(await editor.LoadAsync(), "registered Equipment VM loads configuration");
@@ -137,6 +185,12 @@ internal static class EquipmentTests
             navigated = null;
             regions.RequestNavigate(RegionNames.Main, "Collector", result => navigated = result.Result);
             Check(navigated == true && !editor.IsDirty, "real RegionManager discard permits navigation");
+            await editor.CheckConnectionsAsync();
+            var rememberedConnection = editor.Equipments[0].Pcs[0].ConnectionState;
+            regions.RequestNavigate(RegionNames.Main, "Equipment");
+            Check(ReferenceEquals(regions.Regions[RegionNames.Main].ActiveViews.Single() is System.Windows.FrameworkElement activeView ? activeView.DataContext : null, editor) &&
+                editor.Equipments[0].Pcs[0].ConnectionState == rememberedConnection, "equipment navigation retains last connection result");
+            regions.RequestNavigate(RegionNames.Main, "Collector");
             // Test VM with injected dialogs exercises IConfirmNavigationRequest without interactive modal dialogs.
             asyncVm.SelectedEquipment!.Enabled = !asyncVm.SelectedEquipment.Enabled;
             dialog.Decision = UnsavedDecision.Cancel;
@@ -159,6 +213,23 @@ internal static class EquipmentTests
         public UnsavedDecision Decision { get; set; } = UnsavedDecision.Discard;
         public bool Confirm(string message) { LastMessage = message; return Accept; }
         public UnsavedDecision UnsavedChanges() => Decision;
+    }
+    private sealed class NoReloadStore(IEquipmentConfigurationService inner) : IEquipmentConfigurationService
+    {
+        public int LoadCalls { get; private set; }
+        public Task<EquipmentDocument> LoadAsync(string path) { LoadCalls++; throw new Exception("Startup must not reread JSON"); }
+        public Task<EquipmentDocument> SaveAsync(EquipmentDocument document) => inner.SaveAsync(document);
+        public void Validate(EquipmentDocument document) => inner.Validate(document);
+    }
+    private sealed class MutableProbe : IPathProbeService
+    {
+        public bool Connected { get; set; } = true;
+        public Task<PathAccessResult> CheckAsync(string path, string configurationPath) => Task.FromResult(new PathAccessResult(path, Connected, Connected ? "접근 성공" : "접근 실패"));
+    }
+    private sealed class TestFileSelection : IConfigurationFileSelectionService
+    {
+        public string? Selected { get; set; }
+        public string? Select(string currentPath) => Selected;
     }
     private sealed class DeniedReader : IPathReader { public PathAccessResult Read(string fullPath) => throw new UnauthorizedAccessException("test denied"); }
     private sealed class ControlledProbe : IPathProbeService

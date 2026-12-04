@@ -35,6 +35,78 @@ public sealed class ConfigurationService : IConfigurationService
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     }) ?? throw new InvalidDataException("빈 설정 파일입니다.");
 }
+public sealed class ActiveCollectorConfiguration : IActiveCollectorConfiguration
+{
+    private sealed record Snapshot(string Path, string Json, string Revision);
+    private Snapshot? snapshot;
+    private string path;
+    private readonly string selectionPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DatasetHub", "active-collector.path");
+    public ActiveCollectorConfiguration(IConfigurationService configuration)
+    {
+        path = configuration.DefaultPath;
+        try
+        {
+            if (File.Exists(selectionPath)) path = File.ReadAllText(selectionPath).Trim();
+            if (File.Exists(path)) ReadFile(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
+        { System.Diagnostics.Trace.WriteLine("시작 설정 적용 실패: " + error); }
+    }
+    public string Path
+    {
+        get => Volatile.Read(ref snapshot)?.Path ?? Volatile.Read(ref path);
+        set
+        {
+            var full = System.IO.Path.GetFullPath(value);
+            ReadFile(full);
+        }
+    }
+    public void Apply(string path, string json, string? revision = null)
+    {
+        Set(path, json, revision);
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(selectionPath)!);
+            var temp = selectionPath + ".tmp";
+            File.WriteAllText(temp, Path);
+            File.Move(temp, selectionPath, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.WriteLine("선택한 설정 경로 저장 실패: " + error); }
+    }
+    private void ReadFile(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, true);
+        Set(path, reader.ReadToEnd(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+    }
+    public EquipmentDocument ReadDocument()
+    {
+        var selected = Volatile.Read(ref snapshot) ?? throw new InvalidOperationException("설비 관리에서 실행 설정을 적용하세요.");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(selected.Json, new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true }) as System.Text.Json.Nodes.JsonObject
+            ?? throw new InvalidDataException("설정은 JSON 객체여야 합니다.");
+        return new EquipmentDocument(selected.Path, selected.Revision, json);
+    }
+    private void Set(string path, string json, string? revision = null)
+    {
+        var full = System.IO.Path.GetFullPath(path);
+        var options = JsonSerializer.Deserialize<CollectorOptions>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+        }) ?? throw new InvalidDataException("빈 설정 파일입니다.");
+        options.Validate(System.IO.Path.GetDirectoryName(full)!);
+        Volatile.Write(ref snapshot, new Snapshot(full, json, revision ?? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)))));
+        Volatile.Write(ref this.path, full);
+    }
+    public T Read<T>()
+    {
+        var selected = Volatile.Read(ref snapshot) ?? throw new InvalidOperationException("설비 관리에서 실행 설정을 적용하세요.");
+        return JsonSerializer.Deserialize<T>(selected.Json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
+            ?? throw new InvalidDataException("빈 설정 파일입니다.");
+    }
+}
 public sealed class FileLogger : IAppLogger
 {
     private readonly object gate = new();

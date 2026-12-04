@@ -32,7 +32,7 @@ internal static class ReliabilityTests
                     var old=Path.Combine(source,"20200101");Directory.CreateDirectory(old);File.WriteAllText(Path.Combine(old,"old.log"),"recovered old log");
                 }
             }).RunAsync(day,day);
-            Check(recovered.Failed==0 && File.Exists(Path.Combine(options.ArchiveRoot,"M","20200101","old.log")),"network recovery retries past-date data rather than only recent timestamps");
+            Check(recovered.Failed==0 && File.Exists(Path.Combine(options.ArchiveRoot,"Data","M","P","Log","20200101","old.log")),"network recovery retries past-date data rather than only recent timestamps");
             Check(journal.Get("NeedsRecovery")=="false","recovery verified and persistent recovery marker cleared");
             using(var db=new SqliteConnection($"Data Source={options.DatabasePath};Pooling=False"))
             {
@@ -76,11 +76,11 @@ internal static class ReliabilityTests
             // Real child process owns engine locks and an unfinished run when killed.
             var config=Path.Combine(root,"config.json");await File.WriteAllTextAsync(config,JsonSerializer.Serialize(options));
             var signal=Path.Combine(root,"signal");
-            var partial=Path.Combine(options.ArchiveRoot,"M","20200101","old.log.partial");File.WriteAllText(partial,"incomplete");
+            var partial=Path.Combine(options.ArchiveRoot,"Data","M","P","Log","20200101","old.log.partial");File.WriteAllText(partial,"incomplete");
             // Force a changed source so recovery must verify and replace the stale partial.
             File.AppendAllText(Path.Combine(source,"20200101","old.log")," changed");
             // Force the full-copy path (a crash can leave the destination longer than the committed metadata).
-            File.AppendAllText(Path.Combine(options.ArchiveRoot,"M","20200101","old.log"),"uncommitted bytes");
+            File.AppendAllText(Path.Combine(options.ArchiveRoot,"Data","M","P","Log","20200101","old.log"),"uncommitted bytes");
             var start=new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute=false };
             start.ArgumentList.Add("--reliability-child");start.ArgumentList.Add(config);start.ArgumentList.Add(signal);
             using(var child=Process.Start(start)!)
@@ -95,7 +95,7 @@ internal static class ReliabilityTests
                 finally { if(!child.HasExited){child.Kill(true);await child.WaitForExitAsync();} }
             }
             await new ReliableCollector(options).RunAsync(day,day);
-            Check(!File.Exists(partial) && File.ReadAllText(Path.Combine(source,"20200101","old.log"))==File.ReadAllText(Path.Combine(options.ArchiveRoot,"M","20200101","old.log")),"process-kill recovery verifies and replaces partial/uncommitted copy");
+            Check(!File.Exists(partial) && File.ReadAllText(Path.Combine(source,"20200101","old.log"))==File.ReadAllText(Path.Combine(options.ArchiveRoot,"Data","M","P","Log","20200101","old.log")),"process-kill recovery verifies and replaces partial/uncommitted copy");
             // Diagnostics write failure is swallowed, engine independent fallback remains usable.
             var bad=new ReliabilityJournal(Path.Combine(root,"not-created","bad.db"));bad.Initialize();bad.Fault("M","P","Test","failure");
             Check((await new Collector(options).RunAllAsync()).Failed==0,"diagnostic store failure does not stop collector");

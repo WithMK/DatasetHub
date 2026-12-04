@@ -6,6 +6,9 @@ public sealed class CollectorOptions
     public string ArchiveRoot { get; set; } = "";
     public string DestinationRoot { get; set; } = "";
     public string DatabasePath { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DataRoot => Path.GetFileName(Path.TrimEndingDirectorySeparator(ArchiveRoot)).Equals("Data", StringComparison.OrdinalIgnoreCase)
+        ? ArchiveRoot : Path.Combine(ArchiveRoot, "Data");
     public string CompletionSuffix { get; set; } = "";
     public int ImageStableSeconds { get; set; } = 30;
     public List<Equipment> Equipments { get; set; } = [];
@@ -85,4 +88,10 @@ public sealed class CollectionResult
     public int ImagesSkipped { get; set; }
     public int ImageFailed { get; set; }
     public int ImagesDeferred { get; set; }
+    public int MetadataFound { get; set; }
+    public int MetadataCopied { get; set; }
+    public int MetadataSkipped { get; set; }
+    public int MetadataDeferred { get; set; }
+    public int MetadataFailed { get; set; }
+    public long MetadataTransferredBytes { get; set; }
 }

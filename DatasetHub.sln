@@ -24,6 +24,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DatasetHub.Modules.Equipmen
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DatasetHub.Modules.CollectionMonitoring", "src\DatasetHub.Modules.CollectionMonitoring\DatasetHub.Modules.CollectionMonitoring.csproj", "{E3A80C84-9772-47D1-8D9F-6BEE6DEFE6D4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DatasetHub.Simulator", "src\DatasetHub.Simulator\DatasetHub.Simulator.csproj", "{AD17EC41-2BCC-4EDC-B7F1-33F765964761}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DatasetHub.SimulatorTests", "tests\DatasetHub.SimulatorTests\DatasetHub.SimulatorTests.csproj", "{D0C823B1-2C80-4C02-824E-2F6081C2CE78}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|Any CPU = Debug|Any CPU
@@ -74,6 +78,14 @@ Global
   {E3A80C84-9772-47D1-8D9F-6BEE6DEFE6D4}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {E3A80C84-9772-47D1-8D9F-6BEE6DEFE6D4}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {E3A80C84-9772-47D1-8D9F-6BEE6DEFE6D4}.Release|Any CPU.Build.0 = Release|Any CPU
+  {AD17EC41-2BCC-4EDC-B7F1-33F765964761}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {AD17EC41-2BCC-4EDC-B7F1-33F765964761}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {AD17EC41-2BCC-4EDC-B7F1-33F765964761}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {AD17EC41-2BCC-4EDC-B7F1-33F765964761}.Release|Any CPU.Build.0 = Release|Any CPU
+  {D0C823B1-2C80-4C02-824E-2F6081C2CE78}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {D0C823B1-2C80-4C02-824E-2F6081C2CE78}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {D0C823B1-2C80-4C02-824E-2F6081C2CE78}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {D0C823B1-2C80-4C02-824E-2F6081C2CE78}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
  GlobalSection(SolutionProperties) = preSolution
   HideSolutionNode = FALSE

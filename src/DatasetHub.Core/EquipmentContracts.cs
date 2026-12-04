@@ -9,6 +9,10 @@ public interface IEquipmentConfigurationService
     Task<EquipmentDocument> SaveAsync(EquipmentDocument document);
     void Validate(EquipmentDocument document);
 }
+public interface IConfigurationFileSelectionService
+{
+    string? Select(string currentPath);
+}
 public enum UnsavedDecision { Save, Discard, Cancel }
 public interface IConfirmationService
 {
@@ -26,5 +30,14 @@ public interface IPathProbeService
     Task<PathAccessResult> CheckAsync(string path, string configurationPath);
 }
 public interface IPathReader { PathAccessResult Read(string fullPath); }
+public enum ConnectionCheckState { Checking, Connected, Failed }
+public sealed record PcConnectionSnapshot(ConnectionCheckState State, string Message, DateTime CheckedUtc, DateTime? LastSuccessUtc, DateTime? LastFailureUtc);
+public interface IConnectionStatusStore
+{
+    void Update(string configurationPath, string machineId, string pcId, string sourceRoot, string imageSourceRoot, ConnectionCheckState state, string message);
+    PcConnectionSnapshot? Get(string configurationPath, string machineId, string pcId, string sourceRoot, string imageSourceRoot);
+}
 
 public sealed class ConfigurationSavedEvent : Prism.Events.PubSubEvent<string> { }
+public sealed class ConfigurationSelectedEvent : Prism.Events.PubSubEvent<string> { }
+public sealed class ConnectionsCheckedEvent : Prism.Events.PubSubEvent { }

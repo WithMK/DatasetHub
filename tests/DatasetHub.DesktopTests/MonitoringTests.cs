@@ -21,9 +21,30 @@ internal static class MonitoringTests
                   new Equipment { MachineId = "M2", Enabled = false, Pcs = [new SourcePc { PcId = "DISABLED", SourceRoot = empty }] }] };
             var path = Path.Combine(root, "config.json");
             async Task Save() => await File.WriteAllTextAsync(path, JsonSerializer.Serialize(options));
-            await Save(); var schedules = new CollectionScheduleState(); var service = new CollectionMonitoringService(new ConfigurationService(), schedules);
+            await Save(); var schedules = new CollectionScheduleState(); var active = new ActiveCollectorConfiguration(new ConfigurationService());
+            active.Path = path; var service = new CollectionMonitoringService(active, schedules, new ConnectionStatusStore());
             var before = await service.ReadAsync(path, TimeSpan.Zero);
+            Check(before.Sources[0].LogFolder == source && before.Sources[0].ImageFolder == images && before.Sources[1].ImageFolder == "", "folder buttons use configured log and image sources; unset targets have no folder");
+            try { await new DataFolderService(new PathProbeService(new PathReader())).OpenAsync(Path.Combine(root, "not-collected-yet")); throw new Exception("missing folder was opened"); }
+            catch (DirectoryNotFoundException) { Check(true, "opening an absent archive folder fails safely without creating it"); }
+            var popup = new RecordingDialog();
+            var viewModel = new DatasetHub.Modules.CollectionMonitoring.CollectionMonitoringViewModel(service, new ConfigurationService(), active,
+                new DataFolderService(new PathProbeService(new PathReader())), popup, new FileLogger(), new EquipmentTests.TestConfirmation(), new Prism.Events.EventAggregator());
+            await viewModel.OpenFolderAsync(Path.Combine(root, "not-collected-yet"));
+            Check(popup.Message.Contains("not-collected-yet") && popup.Message.Contains("폴더") && viewModel.Status.StartsWith("폴더 열기 실패"), "missing archive folder reports error popup and keeps application running");
             Check(before.EquipmentCount == 2 && before.PcCount == 4 && before.Sources.Count(x => x.State == "이력 없음") == 3 && before.Sources[^1].State == "비활성", "monitor configured sources and no-history/disabled states without database");
+            var delayed = new DelayedFolderService();
+            var delayedPopup = new RecordingDialog();
+            var delayedVm = new DatasetHub.Modules.CollectionMonitoring.CollectionMonitoringViewModel(service, new ConfigurationService(), active,
+                delayed, delayedPopup, new FileLogger(), new EquipmentTests.TestConfirmation(), new Prism.Events.EventAggregator());
+            var oldRequest = delayedVm.OpenFolderAsync("slow");
+            Check(delayedVm.Status.Contains("확인 중") && !delayedVm.OpenFolderCommand.CanExecute("slow"), "pending folder shows progress and disables repeated path requests");
+            await delayedVm.OpenFolderAsync("slow");
+            await delayedVm.OpenFolderAsync("fast");
+            delayed.CompleteFailure(); await oldRequest;
+            Check(delayed.SlowStarts == 1 && delayedPopup.Message == "" && delayedVm.Status.Contains("fast"), "healthy folder opens independently; stale failure does not interrupt newer request");
+            await delayedVm.OpenFolderAsync("slow");
+            Check(delayedPopup.Message.Contains("slow"), "failure for the current request still shows an error popup");
             // Previous schema: no SourceModifiedUtc, no execution tables, one retained error.
             using (var db = new SqliteConnection($"Data Source={options.DatabasePath};Pooling=False"))
             {
@@ -47,10 +68,22 @@ internal static class MonitoringTests
             await new Collector(options).RunAllAsync();
             var second = await service.ReadAsync(path, TimeSpan.Zero);
             Check(second.Sources[0].Image.Copied == 1 && second.Sources[0].Image.Bytes == 3 && second.Sources[0].Log.Unchanged == 1 && second.Sources[0].Log.Bytes == 0, "image transfer and unchanged log statistics");
+            Check(second.Sources[2].ConsecutiveFailures == 2 && second.Sources[0].LastFailure == "", "monitor counts only the current failure streak");
             Directory.CreateDirectory(Path.Combine(root,"offline"));
             await new Collector(options).RunAllAsync();
             var recovered = await service.ReadAsync(path, TimeSpan.Zero);
-            Check(recovered.Sources[2].State == "정상" && recovered.Sources[2].LastError.Length > 0, "failure recovery retains historical error but restores normal status");
+            Check(recovered.Sources[2].State == "정상" && recovered.Sources[2].LastError.Length > 0 && recovered.Sources[2].ConsecutiveFailures == 0 && recovered.Sources[2].LastFailure.Length > 0, "failure recovery retains historical error but restores normal status");
+            var journal = new ReliabilityJournal(options.DatabasePath);
+            journal.Fault("M1", "DUAL", "Missing:test", "known pending file missing");
+            var unresolved = (await service.ReadAsync(path, TimeSpan.Zero)).Sources[0];
+            Check(unresolved.State == "실패" && unresolved.CollectionState == "정상" && unresolved.Incident.Contains("pending file"),
+                "completed scan cannot hide an unresolved missing file");
+            journal.Resolve("M1", "DUAL", "Missing:test");
+            Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources[0].State == "정상", "resolved incident restores healthy state");
+            var recent = (await service.ReadAsync(path, TimeSpan.Zero, includeEvents: true)).Events;
+            Check(recent.Any(e => e.Type == "failure" && e.Message.Contains("pending file")) &&
+                recent.Any(e => e.Type == "recovered" && e.PcId == "DUAL") && recent.Any(e => e.PcId == "OFFLINE"),
+                "web feed retains both failure and recovery and includes other PCs");
             schedules.Start(options.DatabasePath); schedules.Waiting(options.DatabasePath, DateTime.UtcNow.AddMinutes(-10));
             // A due time later than the successful scan represents a missed subsequent cycle.
             using (var db = new SqliteConnection($"Data Source={options.DatabasePath};Pooling=False"))
@@ -62,6 +95,8 @@ internal static class MonitoringTests
             schedules.Stop(options.DatabasePath);
             Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources[0].State == "정상", "stopped or restarted Desktop does not imply communication outage");
             options.Equipments[0].Pcs.Add(new SourcePc { PcId = "NEW", SourceRoot = empty }); options.Equipments[1].Enabled = true; await Save();
+            Check((await service.ReadAsync(path, TimeSpan.Zero)).Sources.All(x => x.PcId != "NEW"), "editing JSON alone does not change active configuration");
+            active.Path = path;
             var changed = await service.ReadAsync(path, TimeSpan.Zero);
             Check(changed.PcCount == 5 && changed.Sources.Single(x=>x.PcId=="NEW").State == "이력 없음" && changed.Sources.Single(x=>x.PcId=="DISABLED").State == "이력 없음", "equipment settings changes reflected by monitoring");
             var lastFull = changed.LastFullRunUtc;
@@ -94,5 +129,17 @@ internal static class MonitoringTests
             Console.WriteLine("All monitoring checks passed.");
         }
         finally { Directory.Delete(root,true); }
+    }
+    private sealed class DelayedFolderService : IDataFolderService
+    {
+        private readonly TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SlowStarts { get; private set; }
+        public Task OpenAsync(string path) { if (path != "slow") return Task.CompletedTask; SlowStarts++; return pending.Task; }
+        public void CompleteFailure() => pending.SetException(new IOException("controlled SMB timeout"));
+    }
+    private sealed class RecordingDialog : IAppDialog
+    {
+        public string Message { get; private set; } = "";
+        public void ShowError(string message) => Message = message;
     }
 }

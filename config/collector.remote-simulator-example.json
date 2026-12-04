@@ -1,0 +1,19 @@
+{
+  "destinationRoot": "../runtime/remote-simulator-collected",
+  "databasePath": "../runtime/remote-simulator-history.db",
+  "imageStableSeconds": 1,
+  "equipments": [
+    {
+      "machineId": "TRIM001",
+      "enabled": true,
+      "pcs": [
+        { "pcId": "CTRL", "sourceRoot": "\\\\192.168.0.101\\SimulatorData\\TRIM001\\CTRL\\Log" },
+        {
+          "pcId": "VISION",
+          "sourceRoot": "\\\\192.168.0.101\\SimulatorData\\TRIM001\\VISION\\Log",
+          "imageSourceRoot": "\\\\192.168.0.101\\SimulatorData\\TRIM001\\VISION\\Image"
+        }
+      ]
+    }
+  ]
+}

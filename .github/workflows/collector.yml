@@ -55,6 +55,18 @@ jobs:
             if ($output -notmatch 'identity mismatch') { throw 'PID identity protection failed.' }
             Write-Host 'PASS independent watchdog UI stall and PID reuse guards'
           } finally { Remove-Item $healthPath -ErrorAction SilentlyContinue }
+      - name: Standard log simulator and real SMB Collector integration
+        shell: pwsh
+        run: |
+          $sharePath = Join-Path $env:RUNNER_TEMP 'DatasetHubSimulatorShare'
+          New-Item -ItemType Directory -Force $sharePath | Out-Null
+          New-SmbShare -Name DatasetHubSimulatorTest -Path $sharePath -FullAccess "$env:USERDOMAIN\$env:USERNAME" | Out-Null
+          try {
+            $env:DATASETHUB_SIM_TEST_LOCAL = $sharePath
+            $env:DATASETHUB_SIM_TEST_SHARE = '\\localhost\DatasetHubSimulatorTest'
+            dotnet run --project tests/DatasetHub.SimulatorTests --configuration Release
+            if ($LASTEXITCODE -ne 0) { throw 'Simulator and SMB tests failed.' }
+          } finally { Remove-SmbShare -Name DatasetHubSimulatorTest -Force }
       - run: dotnet run --project tests/DatasetHub.SmokeTests --configuration Release
       - shell: pwsh
         run: |
@@ -67,6 +79,10 @@ jobs:
         run: |
           ./scripts/Build-WindowsBundle.ps1
           $bundle = Join-Path $PWD 'artifacts/DatasetHub-Windows-x64'
+          & (Join-Path $bundle 'simulator/DatasetHub.Simulator.exe') --fast --cycles 1
+          if ($LASTEXITCODE -ne 0) { throw 'Published simulator failed.' }
+          $manifest = Get-ChildItem (Join-Path $bundle 'simulator/runtime/simulator-source/_validation') -Filter manifest.json -Recurse | Select-Object -First 1
+          if (!$manifest -or (Get-Content $manifest.FullName -Raw | ConvertFrom-Json).completedProducts -ne 1) { throw 'Published simulator manifest missing or incomplete.' }
           & (Join-Path $bundle 'scripts/New-MockLogs.ps1')
           & (Join-Path $bundle 'console/DatasetHub.Collector.exe') (Join-Path $bundle 'config/collector.local-example.json') 20261026 20261026
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -77,4 +93,45 @@ jobs:
         with:
           name: DatasetHub-Windows-x64
           path: artifacts/DatasetHub-Windows-x64.zip
+          retention-days: 7
+      - name: Build and relocate standalone simulator
+        shell: pwsh
+        run: |
+          ./scripts/Build-SimulatorBundle.ps1
+          $bundle = Join-Path $PWD 'artifacts/DatasetHub-Simulator-Windows-x64'
+          if (Get-ChildItem $bundle -Filter '*.dll') { throw 'Expected a single-file runtime deployment.' }
+          $relocated = Join-Path $env:RUNNER_TEMP 'Relocated Simulator'
+          Copy-Item $bundle $relocated -Recurse
+          & (Join-Path $relocated 'DatasetHub.Simulator.exe') --fast --cycles 1
+          if ($LASTEXITCODE -ne 0) { throw 'Relocated simulator failed.' }
+          $manifest = Get-ChildItem (Join-Path $relocated 'runtime/simulator-source/_validation') -Filter manifest.json -Recurse | Select-Object -First 1
+          if (!$manifest -or (Get-Content $manifest.FullName -Raw | ConvertFrom-Json).completedProducts -ne 1) { throw 'Relocated manifest invalid.' }
+          $logs = @(Get-ChildItem (Join-Path $relocated 'runtime/simulator-source') -Filter '*_Trimming.log' -Recurse)
+          if ($logs.Count -ne 2) { throw 'Expected control and inspection standard logs.' }
+          foreach ($log in $logs) {
+            $lines = @(Get-Content $log.FullName)
+            if ($lines[0] -ne 'SEM_LOG_Version=2.0' -or ($lines[1] -split "`t").Count -ne 11) { throw 'Standard headers invalid.' }
+            foreach ($line in $lines[2..($lines.Length-1)]) {
+              if (($line -split "`t").Count -ne 11) { throw 'Log row requires eleven fields.' }
+            }
+          }
+          $images = @(Get-ChildItem (Join-Path $relocated 'runtime/simulator-source') -Filter '*.bmp' -Recurse)
+          foreach ($image in $images) {
+            $metadataPath = [IO.Path]::ChangeExtension($image.FullName, '.json')
+            $metadataText = Get-Content $metadataPath -Raw
+            $metadata = $metadataText | ConvertFrom-Json
+            # PowerShell may auto-convert ISO dates; retain the original offset and fractional seconds.
+            $document = [System.Text.Json.JsonDocument]::Parse($metadataText)
+            try { $capturedAt = $document.RootElement.GetProperty('capturedAt').GetString() }
+            finally { $document.Dispose() }
+            $expectedBase = ([datetimeoffset]::Parse($capturedAt, [Globalization.CultureInfo]::InvariantCulture).ToString('yyyyMMddHHmmssfff', [Globalization.CultureInfo]::InvariantCulture)) + '_' + $metadata.imageId + '_' + $metadata.result
+            if ($metadata.imageFileName -ne $image.Name -or $expectedBase -ne $image.BaseName -or $metadata.schemaVersion -ne 2) { throw 'Image metadata match failed.' }
+          }
+          $sideImages = @($images | Where-Object { $_.Name -match '_Side_' })
+          if ($sideImages.Count -lt 8 -or $sideImages.Count -gt 20) { throw 'Fast mode must retain the four-face Side capture policy.' }
+          Compress-Archive -Path $bundle -DestinationPath 'artifacts/DatasetHub-Simulator-Windows-x64.zip' -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DatasetHub-Simulator-Windows-x64
+          path: artifacts/DatasetHub-Simulator-Windows-x64.zip
           retention-days: 7

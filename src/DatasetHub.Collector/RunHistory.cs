@@ -17,6 +17,8 @@ internal sealed partial class History
               StartedUtc TEXT NOT NULL, CompletedUtc TEXT, Outcome TEXT NOT NULL, StatsJson TEXT,
               PRIMARY KEY (RunId,MachineId,PcId));
             CREATE INDEX IF NOT EXISTS IX_SourceRuns_SourceTime ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,StartedUtc DESC);
+            CREATE INDEX IF NOT EXISTS IX_SourceRuns_LastFailure ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,StartedUtc DESC) WHERE Outcome='Failed';
+            CREATE INDEX IF NOT EXISTS IX_SourceRuns_LastSuccess ON SourceCollectionRuns(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,CompletedUtc DESC) WHERE Outcome='Success';
             CREATE INDEX IF NOT EXISTS IX_CollectionRuns_Time ON CollectionRuns(StartedUtc DESC);
             """;
         cmd.ExecuteNonQuery();
@@ -30,7 +32,7 @@ internal sealed partial class History
             cmd.CommandText = "INSERT INTO ScanErrors(MachineId,PcId,Path,Error,UpdatedUtc,Operation) SELECT MachineId,PcId,RelativePath,Error,UpdatedUtc,'LegacyFile' FROM Files WHERE Status='Failed' AND Error IS NOT NULL";
             cmd.ExecuteNonQuery();
         }
-        cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_ScanErrors_SourceTime ON ScanErrors(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,UpdatedUtc DESC)";
+        cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_ScanErrors_Time ON ScanErrors(UpdatedUtc DESC); CREATE INDEX IF NOT EXISTS IX_ScanErrors_SourceTime ON ScanErrors(MachineId COLLATE NOCASE,PcId COLLATE NOCASE,UpdatedUtc DESC)";
         cmd.ExecuteNonQuery(); tx.Commit();
     }
     public void BeginRun(DateOnly from, DateOnly to, string scope)

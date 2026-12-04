@@ -28,6 +28,8 @@ public sealed class EquipmentConfigurationService : IEquipmentConfigurationServi
     });
     public void Validate(EquipmentDocument document)
     {
+        if (document.Json.ContainsKey("schemaVersion") && document.Json.ContainsKey("storage") && document.Json.ContainsKey("collection"))
+            throw new InvalidDataException("이 파일은 설계용 collector.example.json 형식으로 현재 Collector 실행 설정과 다릅니다. config/collector.local-example.json을 복사해 실행 설정을 만든 뒤 선택하세요. 원본 파일은 수정되지 않았습니다.");
         var options = document.Json.Deserialize<CollectorOptions>(Options) ?? throw new InvalidDataException("빈 설정입니다.");
         if (options.Equipments == null || options.Equipments.Any(x => x == null || x.Pcs == null || x.Pcs.Any(pc => pc == null)))
             throw new ArgumentException("설비 및 PC 목록은 null일 수 없습니다.");

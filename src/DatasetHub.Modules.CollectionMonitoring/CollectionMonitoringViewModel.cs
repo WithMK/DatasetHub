@@ -12,9 +12,13 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     private readonly ICollectionMonitoringService service;
     private readonly IAppLogger logger;
     private readonly IConfirmationService dialogs;
+    private readonly IDataFolderService folders;
+    private readonly IAppDialog errorDialog;
     private readonly DispatcherTimer timer;
     private string configPath, search = "", filter = "전체", status = "설정 파일을 지정하고 새로고침하세요.", summary = "";
     private bool refreshing;
+    private readonly HashSet<string> openingFolders = new(StringComparer.OrdinalIgnoreCase);
+    private int folderRequestVersion;
     private CancellationTokenSource? retry;
     private SourceCollectionState? selected;
     private int detailVersion;
@@ -27,7 +31,7 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public string ConfigPath { get => configPath; set { if (SetProperty(ref configPath, value)) { detailVersion++; Sources.Clear(); Runs.Clear(); Errors.Clear(); Selected = null; Summary = ""; } } }
     public string Search { get => search; set { SetProperty(ref search, value); SourcesView.Refresh(); } }
     public string StateFilter { get => filter; set { SetProperty(ref filter, value); SourcesView.Refresh(); } }
-    public IReadOnlyList<string> Filters { get; } = ["전체", "정상", "수집 중", "지연", "실패", "이력 없음", "비활성", "중단"];
+    public IReadOnlyList<string> Filters { get; } = ["전체", "정상", "수집 중", "지연", "실패", "연결 실패", "연결 확인 중", "이력 없음", "비활성", "중단"];
     public int DelayGraceMinutes { get => graceMinutes; set => SetProperty(ref graceMinutes, value); }
     public DateTime? FromDate { get => from; set => SetProperty(ref from, value); }
     public DateTime? ToDate { get => to; set => SetProperty(ref to, value); }
@@ -38,26 +42,40 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
     public DelegateCommand RetryPcCommand { get; }
     public DelegateCommand RetryMachineCommand { get; }
     public DelegateCommand StopCommand { get; }
-    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
+    public DelegateCommand<string> OpenFolderCommand { get; }
+    public CollectionMonitoringViewModel(ICollectionMonitoringService service, IConfigurationService configuration, IActiveCollectorConfiguration activeConfiguration, IDataFolderService folders, IAppDialog errorDialog, IAppLogger logger, IConfirmationService dialogs, IEventAggregator events)
     {
-        this.service = service; this.logger = logger; this.dialogs = dialogs; configPath = configuration.DefaultPath;
+        this.service = service; this.logger = logger; this.dialogs = dialogs; this.folders = folders; this.errorDialog = errorDialog; configPath = activeConfiguration.Path;
+        events.GetEvent<ConfigurationSelectedEvent>().Subscribe(path => { ConfigPath = path; _ = RefreshAsync(); }, ThreadOption.UIThread);
         SourcesView = CollectionViewSource.GetDefaultView(Sources);
         SourcesView.Filter = item => item is SourceCollectionState row && (filter == "전체" || row.State == filter) &&
             (row.MachineId.Contains(search, StringComparison.OrdinalIgnoreCase) || row.PcId.Contains(search, StringComparison.OrdinalIgnoreCase));
         RefreshCommand = new(async () => await RefreshAsync());
+        OpenFolderCommand = new(async path => await OpenFolderAsync(path), path => !string.IsNullOrWhiteSpace(path) && !openingFolders.Contains(path));
         RetryPcCommand = new(async () => await RetryAsync(false), CanRetry);
         RetryMachineCommand = new(async () => await RetryAsync(true), CanRetry);
         StopCommand = new(() => retry?.Cancel(), () => retry != null);
         timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         timer.Tick += async (_, _) => await RefreshAsync();
-        events.GetEvent<ConfigurationSavedEvent>().Subscribe(async path =>
-        {
-            try { if (string.Equals(System.IO.Path.GetFullPath(configPath), path, StringComparison.OrdinalIgnoreCase)) await RefreshAsync(); }
-            catch (Exception error) { logger.Write("설정 저장 알림 경로 확인 실패", error); }
-        }, ThreadOption.UIThread);
         events.GetEvent<ShutdownEvent>().Subscribe(() => { timer.Stop(); retry?.Cancel(); });
+        events.GetEvent<ConnectionsCheckedEvent>().Subscribe(() => { if (timer.IsEnabled) _ = RefreshAsync(); }, ThreadOption.UIThread);
     }
     private bool CanRetry() => retry == null && Selected != null && Selected.State != "비활성";
+    public async Task OpenFolderAsync(string path)
+    {
+        if (!openingFolders.Add(path)) return;
+        var version = ++folderRequestVersion;
+        OpenFolderCommand.RaiseCanExecuteChanged();
+        Status = "폴더 접근 확인 중 (최대 10초): " + path;
+        try { await folders.OpenAsync(path); if (version == folderRequestVersion) Status = "데이터 폴더 열기: " + path; }
+        catch (Exception error)
+        {
+            var message = $"폴더 열기 실패: {path}\n{error.Message}";
+            logger.Write(message, error);
+            if (version == folderRequestVersion) { Status = message; errorDialog.ShowError(message); }
+        }
+        finally { openingFolders.Remove(path); OpenFolderCommand.RaiseCanExecuteChanged(); }
+    }
     public async Task RefreshAsync()
     {
         if (refreshing) return;
@@ -70,7 +88,7 @@ public sealed class CollectionMonitoringViewModel : BindableBase, INavigationAwa
             Sources.Clear(); foreach (var row in snapshot.Sources) Sources.Add(row);
             Selected = Sources.FirstOrDefault(x => x.MachineId == key?.MachineId && x.PcId == key.PcId) ?? Sources.FirstOrDefault();
             Summary = $"설비 {snapshot.EquipmentCount}대 / PC {snapshot.PcCount}대 · Success {snapshot.Sources.Count(x => x.Health == "Success")} · Warning {snapshot.Sources.Count(x => x.Health == "Warning")} · Error {snapshot.Sources.Count(x => x.Health == "Error")} · 마지막 전체 실행 {snapshot.LastFullRunUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "없음"}";
-            Status = "조회 완료 · 5초 자동 갱신 · 실적은 각 PC의 마지막 실행 기준입니다.";
+            if (openingFolders.Count == 0) Status = "조회 완료 · 5초 자동 갱신 · 실적은 각 PC의 마지막 실행 기준입니다.";
         }
         catch (Exception error) { Status = "조회 실패: " + error.Message; logger.Write(Status, error); }
         finally { refreshing = false; }

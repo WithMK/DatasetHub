@@ -3,6 +3,22 @@ using System.IO;
 using System.Windows;
 using DatasetHub.Core;
 namespace DatasetHub.Infrastructure;
+public sealed class DataFolderService(IPathProbeService probes) : IDataFolderService
+{
+    public async Task OpenAsync(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var result = await probes.CheckAsync(full, Path.Combine(AppContext.BaseDirectory, "collector.json"));
+        if (!result.Success) throw new DirectoryNotFoundException($"폴더에 접근할 수 없습니다: {full}\n{result.Message}");
+        // Only launch after a successful bounded probe. A timed-out SMB call must never open a folder later.
+        await Task.Run(() =>
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            start.ArgumentList.Add(full);
+            System.Diagnostics.Process.Start(start);
+        });
+    }
+}
 public sealed class ConfirmationService : IConfirmationService
 {
     public bool Confirm(string message) => MessageBox.Show(Application.Current.MainWindow, message, "DatasetHub", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;

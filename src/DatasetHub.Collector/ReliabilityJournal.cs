@@ -21,6 +21,8 @@ public sealed class ReliabilityJournal
           FirstUtc TEXT NOT NULL, LastUtc TEXT NOT NULL, Message TEXT NOT NULL, Attempts INTEGER NOT NULL DEFAULT 1,
           RecoveredUtc TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS IX_Incident_Open ON ReliabilityIncidents(MachineId,PcId,Kind) WHERE RecoveredUtc IS NULL;
+        CREATE INDEX IF NOT EXISTS IX_Incident_LastUtc ON ReliabilityIncidents(LastUtc DESC);
+        CREATE INDEX IF NOT EXISTS IX_Incident_RecoveredUtc ON ReliabilityIncidents(RecoveredUtc DESC) WHERE RecoveredUtc IS NOT NULL;
         CREATE TABLE IF NOT EXISTS ReliabilityState(Key TEXT PRIMARY KEY,Value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS SourceHealth(MachineId TEXT NOT NULL,PcId TEXT NOT NULL,Connection TEXT NOT NULL,
           LastConnectionSuccessUtc TEXT, LastConnectionFailureUtc TEXT, Error TEXT, PRIMARY KEY(MachineId,PcId));

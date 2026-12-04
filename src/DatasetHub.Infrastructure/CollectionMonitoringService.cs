@@ -4,11 +4,11 @@ using System.Text.Json;
 using DatasetHub.Core;
 using Microsoft.Data.Sqlite;
 namespace DatasetHub.Infrastructure;
-public sealed class CollectionMonitoringService(IConfigurationService configurations, ICollectionScheduleState schedules) : ICollectionMonitoringService
+public sealed class CollectionMonitoringService(IActiveCollectorConfiguration activeConfiguration, ICollectionScheduleState schedules, IConnectionStatusStore connections) : ICollectionMonitoringService
 {
     private CollectorOptions Options(string path)
     {
-        var options = configurations.Read<CollectorOptions>(path);
+        var options = activeConfiguration.Read<CollectorOptions>();
         options.Validate(Path.GetDirectoryName(Path.GetFullPath(path))!); return options;
     }
     private static SqliteConnection? Open(string path)
@@ -38,7 +38,7 @@ public sealed class CollectionMonitoringService(IConfigurationService configurat
             (new(s.Files, s.Updated, s.Unchanged, s.Failed - s.ImageFailed, s.LogDeferred, s.LogBytes),
              new(s.ImageFiles, s.ImagesCopied, s.ImagesSkipped, s.ImageFailed, s.ImagesDeferred, s.ImageBytes));
     }
-    public Task<MonitoringSnapshot> ReadAsync(string configurationPath, TimeSpan delayGrace) => Task.Run(() =>
+    public Task<MonitoringSnapshot> ReadAsync(string configurationPath, TimeSpan delayGrace, bool includeEvents = false) => Task.Run(() =>
     {
         if (delayGrace < TimeSpan.Zero) throw new ArgumentException("지연 유예 시간은 0 이상이어야 합니다.");
         var options = Options(configurationPath);
@@ -62,7 +62,7 @@ public sealed class CollectionMonitoringService(IConfigurationService configurat
                 cmd.CommandText = "SELECT s.StartedUtc,s.Outcome,s.StatsJson,CASE WHEN s.Outcome IN ('Failed','Cancelled','Interrupted') THEN r.Error ELSE NULL END FROM SourceCollectionRuns s JOIN CollectionRuns r ON r.Id=s.RunId WHERE s.MachineId=$m COLLATE NOCASE AND s.PcId=$p COLLATE NOCASE ORDER BY s.StartedUtc DESC LIMIT 1";
                 Key(cmd, machine.MachineId, pc.PcId);
                 using (var reader = cmd.ExecuteReader()) if (reader.Read()) { attempt = Date(reader.GetString(0)); outcome = reader.GetString(1); metrics = Metrics(reader.IsDBNull(2) ? null : reader.GetString(2)); error = reader.IsDBNull(3) ? "" : reader.GetString(3); }
-                cmd.CommandText = "SELECT MAX(CompletedUtc) FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Success'";
+                cmd.CommandText = "SELECT CompletedUtc FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Success' AND CompletedUtc IS NOT NULL ORDER BY CompletedUtc DESC LIMIT 1";
                 if (cmd.ExecuteScalar() is string text) success = Date(text);
             }
             if (db != null && HasTable(db, "ScanErrors"))
@@ -76,10 +76,58 @@ public sealed class CollectionMonitoringService(IConfigurationService configurat
             if (machine.Enabled && attempt != null && state == "정상" && schedule != null && DateTime.UtcNow > schedule.DueUtc + delayGrace &&
                 (success == null || success < schedule.DueUtc)) state = "지연";
             var target = string.IsNullOrWhiteSpace(pc.SourceRoot) ? "Image" : string.IsNullOrWhiteSpace(pc.ImageSourceRoot) ? "Log" : "Log+Image";
-            sources.Add(Enrich(db, new(machine.MachineId, pc.PcId, target, state, attempt, success, metrics.Log, metrics.Image, error), schedule));
+            var row = Enrich(db, new SourceCollectionState(machine.MachineId, pc.PcId, target, state, attempt, success, metrics.Log, metrics.Image, error)
+            {
+                LogFolder = pc.SourceRoot,
+                ImageFolder = pc.ImageSourceRoot
+            }, schedule);
+            row = row with { CollectionState = row.State };
+            var connection = connections.Get(configurationPath, machine.MachineId, pc.PcId, pc.SourceRoot, pc.ImageSourceRoot);
+            if (connection != null)
+            {
+                row = row with
+                {
+                    Connection = connection.State switch { ConnectionCheckState.Connected => "접근 가능", ConnectionCheckState.Failed => "접근 실패", _ => "확인 중" },
+                    ConnectionMessage = connection.Message,
+                    ConnectionCheckedUtc = connection.CheckedUtc,
+                    ConnectionCheckedAt = connection.CheckedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    LastConnectionSuccess = connection.LastSuccessUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionSuccess,
+                    LastConnectionFailure = connection.LastFailureUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? row.LastConnectionFailure
+                };
+                if (machine.Enabled && connection.State != ConnectionCheckState.Connected &&
+                    (connection.State == ConnectionCheckState.Failed || row.Health != "Error"))
+                    row = row with { State = connection.State == ConnectionCheckState.Failed ? "연결 실패" : "연결 확인 중", Health = connection.State == ConnectionCheckState.Failed ? "Error" : "Warning",
+                        LastError = connection.State == ConnectionCheckState.Failed ? connection.Message : row.LastError };
+            }
+            if (machine.Enabled && row.Health == "Error" && row.State != "연결 실패")
+                row = row with { State = "실패" };
+            if (!machine.Enabled) row = row with { Health = "Idle" };
+            sources.Add(row);
         }
-        return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources);
+        return new MonitoringSnapshot(options.Equipments.Count, sources.Count, lastFull, sources)
+        {
+            Events = includeEvents && db != null ? RecentEvents(db) : []
+        };
     });
+    private static IReadOnlyList<MonitoringEvent> RecentEvents(SqliteConnection db)
+    {
+        var queries = new List<string>();
+        if (HasTable(db, "ScanErrors"))
+            queries.Add("SELECT 'scan-'||Id AS EventId,MachineId,PcId,UpdatedUtc AS At,'failure' AS Type,Error AS Message FROM ScanErrors");
+        if (HasTable(db, "ReliabilityIncidents"))
+        {
+            queries.Add("SELECT 'incident-'||Id AS EventId,MachineId,PcId,LastUtc AS At,'failure' AS Type,Kind||' · '||Message AS Message FROM ReliabilityIncidents");
+            queries.Add("SELECT 'resolved-'||Id AS EventId,MachineId,PcId,RecoveredUtc AS At,'recovered' AS Type,Kind||' · 복구 완료' AS Message FROM ReliabilityIncidents WHERE RecoveredUtc IS NOT NULL");
+        }
+        if (queries.Count == 0) return [];
+        using var command = db.CreateCommand();
+        command.CommandText = string.Join(" UNION ALL ", queries) + " ORDER BY At DESC, EventId DESC LIMIT 100";
+        using var reader = command.ExecuteReader();
+        var events = new List<MonitoringEvent>();
+        while (reader.Read())
+            events.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), Date(reader.GetString(3)), reader.GetString(4), reader.GetString(5)));
+        return events;
+    }
     private static SourceCollectionState Enrich(SqliteConnection? db,SourceCollectionState row,ScheduleState? schedule)
     {
         row = row with { Health = row.State switch { "정상"=>"Success", "수집 중"=>"Running", "실패"=>"Error", "지연" or "중단"=>"Warning", _=>"Idle" }, NextScheduled = schedule?.DueUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "수동/중지" };
@@ -89,22 +137,26 @@ public sealed class CollectionMonitoringService(IConfigurationService configurat
             using var c=db.CreateCommand();Key(c,row.MachineId,row.PcId);
             if(HasTable(db,"SourceCollectionRuns"))
             {
-                c.CommandText="SELECT Outcome,StartedUtc,CompletedUtc,StatsJson FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE ORDER BY StartedUtc DESC";
-                using var reader=c.ExecuteReader();int failures=0;bool streak=true,first=true;string failure="",duration="",freshness="";
-                while(reader.Read())
+                c.CommandText = "SELECT Outcome,StartedUtc,CompletedUtc,StatsJson FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE ORDER BY StartedUtc DESC";
+                using (var reader = c.ExecuteReader())
                 {
-                    var outcome=reader.GetString(0);
-                    if(streak && outcome=="Failed")failures++;else streak=false;
-                    if(outcome=="Failed" && failure.Length==0)failure=Date(reader.IsDBNull(2)?reader.GetString(1):reader.GetString(2)).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-                    if(first)
+                    if (reader.Read())
                     {
-                        duration=((reader.IsDBNull(2)?DateTime.UtcNow:Date(reader.GetString(2)))-Date(reader.GetString(1))).ToString(@"dd\.hh\:mm\:ss");
-                        if(!reader.IsDBNull(3)){var stats=JsonSerializer.Deserialize<SourceScanStatus>(reader.GetString(3));freshness=stats?.LatestWriteUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")??"로그 없음/미관측";}
-                        first=false;
+                        var completed = reader.IsDBNull(2) ? DateTime.UtcNow : Date(reader.GetString(2));
+                        var duration = completed - Date(reader.GetString(1));
+                        var freshness = reader.IsDBNull(3) ? "" : JsonSerializer.Deserialize<SourceScanStatus>(reader.GetString(3))?.LatestWriteUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "로그 없음/미관측";
+                        var failures = 0;
+                        while (reader.GetString(0) == "Failed")
+                        {
+                            failures++;
+                            if (!reader.Read()) break;
+                        }
+                        row = row with { ConsecutiveFailures = failures, Duration = duration.ToString(@"dd\.hh\:mm\:ss"), Freshness = freshness };
                     }
-                    if(!streak && failure.Length>0)break;
                 }
-                row=row with { ConsecutiveFailures=failures, LastFailure=failure,Duration=duration,Freshness=freshness };
+                c.CommandText = "SELECT COALESCE(CompletedUtc,StartedUtc) FROM SourceCollectionRuns WHERE MachineId=$m COLLATE NOCASE AND PcId=$p COLLATE NOCASE AND Outcome='Failed' ORDER BY StartedUtc DESC LIMIT 1";
+                if (c.ExecuteScalar() is string lastFailure)
+                    row = row with { LastFailure = Date(lastFailure).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") };
             }
             if(HasTable(db,"SourceHealth"))
             {

@@ -34,7 +34,7 @@ dotnet run --project tests/DatasetHub.SmokeTests --configuration Release
 - 마커 없는 .log는 Deferred, .partial은 탐색 대상에서 제외합니다. 오래됐다는 이유만으로 완료 처리하지 않습니다.
 - 실제 생산 프로그램에 이 완료 규약이 있다고 가정하지 않습니다. 실제 완료 신호 확정 후 교체해야 합니다.
 - 원본은 읽기 전용 접근하며 삭제하거나 마커를 생성하지 않습니다.
-- 대상: ArchiveRoot/MachineId/PcId/.snapshots/yyyyMMdd/파일명/<SHA256>.log. 식별자는 고유하며 운영 중 재사용하지 않습니다.
+- 대상: DataRoot/MachineId/PcId/.snapshots/Log/yyyyMMdd/파일명/<SHA256>.log. 식별자는 고유하며 운영 중 재사용하지 않습니다.
 - SHA-256 원본 계산 → .partial 복사 → 서버 SHA-256·크기 검사 → 원본 크기·수정시각 재검사 → 최종 rename → SQLite 기록.
 - 재실행 때 완료 이력만 믿지 않고 원본과 수집본 해시를 다시 확인합니다. DB 기록 전 종료된 파일도 이 방식으로 복구합니다.
 - 실패·누락은 같은 날짜 범위를 다시 실행해 처리합니다. 과거 폴더에 늦게 추가된 파일도 발견합니다.
