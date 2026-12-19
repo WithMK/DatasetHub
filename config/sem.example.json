@@ -1,0 +1,20 @@
+{
+  "storage": "D:\\DatasetHub",
+  "first_day": "20260512",
+  "recheck_days": 2,
+  "timeout_seconds": 120,
+  "rate_mib": 3,
+  "reserve_mib": 512,
+  "machines": [{
+    "id": "TRIM01",
+    "enabled": false,
+    "deployment": "SITE-1",
+    "alarm_type": "Alarm",
+    "alarm_status": "Raised",
+    "execution_rule": "none",
+    "pcs": [
+      {"id": "CTRL01", "root": "\\\\CONTROL-PC-EXAMPLE\\StandardLog"},
+      {"id": "SIDE01", "root": "\\\\SIDE-PC-EXAMPLE\\StandardLog"}
+    ]
+  }]
+}

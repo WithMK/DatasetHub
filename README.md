@@ -4,7 +4,7 @@
 
 ## 현재 상태
 
-**설계 및 저장소 준비 단계입니다. 실행 가능한 수집 프로그램은 아직 구현하지 않았습니다.**
+**[표준 로그 자동 수집기](docs/sem-collector.md)** 를 제공합니다. PC별 마감 자료를 읽고 SQLite에 이력을 기록한 뒤 EquipmentAIPlatform 분석용 스냅샷을 게시합니다. 실제 현장 마감 규격과 SMB 부하 검증은 남아 있습니다.
 
 입력 텍스트 로그는 SEM_LOG 2.0 표준 11필드의 탭 구분 .log를 따릅니다. 검사 JSON 양식은 미정입니다. 1차 개발은 파일 수집·SQLite 이력·재시도·중단 복구와 표준 로그 기본 파싱을 포함합니다.
 
@@ -27,13 +27,12 @@
 | [docs/standard-log-input.md](docs/standard-log-input.md) | 입력 표준 로그 계약·파서 범위 |
 | [docs/decisions.md](docs/decisions.md) | 확정 사항·미정 항목 |
 | [config/collector.example.json](config/collector.example.json) | 비밀정보 없는 제안 설정 |
-| src/ | 구현 소스 추가 예정 |
-| tests/ | 검증 코드·작은 합성 자료 추가 예정 |
+| src/ | 표준 로그 수집기 |
+| tests/ | 합성 로그 기반 통합 시험 |
 | scripts/ | 빌드·설치·검증 스크립트 추가 예정 |
 
 ## 시작 방법
 
-현재 실행 명령은 없습니다. 설계서와 1차 범위를 읽고 개발환경·SDK·패키지 반입 방법을 확인한 뒤 구현합니다.
-설정 예제는 아직 런타임에서 읽는 구현이 없는 계약 초안입니다.
+[실행 설정](config/sem.example.json)과 [마감 계약 및 사용법](docs/sem-collector.md)을 확인합니다. 전체 제품용 collector.example.json은 설계 초안입니다.
 
 실제 원본 이미지·생산 로그·운영 DB·접속 자격증명은 Git에 넣지 않습니다.
